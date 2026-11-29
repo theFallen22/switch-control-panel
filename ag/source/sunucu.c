@@ -699,8 +699,21 @@ static void baglantiIsle(int fd) {
     else hata(fd, 404, "Bulunamadı");
 }
 
+// ─── Yerel durum (sLaunch widget'ı için) ─────────────────────────────────────
+// Sadece 127.0.0.1'e bağlanır: Switch'in kendi içinden erişilir, ağdan erişilemez.
+// PIN istemez ama yalnızca /durum'u (salt okunur JSON) verir; dosyalara dokunmaz.
+// Mac bağlantısı kapalıyken de açıktır. Hareketsizlik sayacını etkilemez.
+static void yerelIsle(int fd) {
+    Istek r;
+    const int okuma = istekOku(fd, &r);
+    if (okuma < 0) return;
+    if (okuma > 0) { hata(fd, okuma, "Geçersiz istek"); return; }
+    if (!strcmp(r.yontem, "GET") && !strcmp(r.rota, "/durum")) rDurum(fd);
+    else hata(fd, 404, "Bulunamadı");
+}
+
 // ─── Dinleyici ve ana döngü ──────────────────────────────────────────────────
-static int dinleyiciAc(int port) {
+static int dinleyiciAc(int port, uint32_t adres) {
     int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return -1;
     int bir = 1;
@@ -709,7 +722,7 @@ static int dinleyiciAc(int port) {
     memset(&a, 0, sizeof(a));
     a.sin_family = AF_INET;
     a.sin_port = htons((uint16_t)port);
-    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    a.sin_addr.s_addr = htonl(adres);
     if (bind(s, (struct sockaddr*)&a, sizeof(a)) != 0 || listen(s, 8) != 0) {
         close(s);
         return -1;
@@ -723,11 +736,12 @@ static time_t ayarZamani(void) {
 }
 
 void sunucuDongusu(volatile bool* dur) {
-    int dinleyici = -1;
+    int dinleyici = -1, yerel = -1;
     kmagAyarOku(&g_ayar);
     tokenYenile();
     time_t sonZaman = ayarZamani();
     uint64_t sonKontrol = platformMs(), sonZorla = sonKontrol;
+    uint64_t uzakDeneme = 0, yerelDeneme = 0;
 
     while (!dur || !*dur) {
         const uint64_t simdi = platformMs();
@@ -746,42 +760,64 @@ void sunucuDongusu(volatile bool* dur) {
             }
         }
 
-        if (!g_ayar.acik || strlen(g_ayar.pin) != 6) {
-            if (dinleyici >= 0) { close(dinleyici); dinleyici = -1; }
-            platformUyu(1000);
-            continue;
+        // Yerel durum dinleyicisi: her zaman açık, açılamazsa 5 sn'de bir yeniden dener
+        if (yerel < 0 && (yerelDeneme == 0 || simdi - yerelDeneme >= 5000)) {
+            yerelDeneme = simdi;
+            yerel = dinleyiciAc(KMAG_YEREL_PORT, INADDR_LOOPBACK);
         }
 
+        const int uzakAcik = g_ayar.acik && strlen(g_ayar.pin) == 6;
+        if (!uzakAcik && dinleyici >= 0) { close(dinleyici); dinleyici = -1; }
+
         // Hareketsizlikte kendini kapat
-        if (g_ayar.otokapat > 0 && simdi - g_sonEtkinlik > (uint64_t)g_ayar.otokapat * 60000ULL) {
+        if (uzakAcik && g_ayar.otokapat > 0 && simdi - g_sonEtkinlik > (uint64_t)g_ayar.otokapat * 60000ULL) {
             g_ayar.acik = 0;
             kmagAyarYaz(&g_ayar);
             sonZaman = ayarZamani();
             continue;
         }
 
-        if (dinleyici < 0) {
-            dinleyici = dinleyiciAc(g_ayar.port);
-            if (dinleyici < 0) { platformUyu(2000); continue; }
-            g_sonEtkinlik = simdi;
+        if (uzakAcik && dinleyici < 0 && (uzakDeneme == 0 || simdi - uzakDeneme >= 2000)) {
+            uzakDeneme = simdi;
+            dinleyici = dinleyiciAc(g_ayar.port, INADDR_ANY);
+            if (dinleyici >= 0) g_sonEtkinlik = simdi;
         }
 
-        struct pollfd p = { .fd = dinleyici, .events = POLLIN, .revents = 0 };
-        const int r = poll(&p, 1, 1000);
-        if (r < 0 && errno != EINTR) { close(dinleyici); dinleyici = -1; platformUyu(1000); continue; }
-        if (r <= 0) continue;
-        if (p.revents & (POLLERR | POLLHUP | POLLNVAL)) {
-            // Uykudan uyanınca soket bozulabilir: yeniden aç
-            close(dinleyici); dinleyici = -1; platformUyu(1000); continue;
-        }
-        int c = accept(dinleyici, NULL, NULL);
-        if (c < 0) {
-            if (errno != EINTR && errno != EAGAIN) { close(dinleyici); dinleyici = -1; platformUyu(1000); }
+        struct pollfd p[2];
+        int* sahip[2];
+        int n = 0;
+        if (dinleyici >= 0) { p[n] = (struct pollfd){ .fd = dinleyici, .events = POLLIN }; sahip[n++] = &dinleyici; }
+        if (yerel >= 0)     { p[n] = (struct pollfd){ .fd = yerel,     .events = POLLIN }; sahip[n++] = &yerel; }
+        if (n == 0) { platformUyu(1000); continue; }
+
+        const int r = poll(p, n, 1000);
+        if (r < 0) {
+            if (errno != EINTR) {
+                for (int i = 0; i < n; ++i) { close(*sahip[i]); *sahip[i] = -1; }
+                platformUyu(1000);
+            }
             continue;
         }
-        baglantiIsle(c);
-        shutdown(c, SHUT_WR);
-        close(c);
+        if (r == 0) continue;
+
+        for (int i = 0; i < n; ++i) {
+            if (!p[i].revents) continue;
+            if (p[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                // Uykudan uyanınca soket bozulabilir: kapat, döngü yeniden açar
+                close(*sahip[i]); *sahip[i] = -1;
+                continue;
+            }
+            int c = accept(*sahip[i], NULL, NULL);
+            if (c < 0) {
+                if (errno != EINTR && errno != EAGAIN) { close(*sahip[i]); *sahip[i] = -1; }
+                continue;
+            }
+            if (sahip[i] == &yerel) yerelIsle(c);
+            else baglantiIsle(c);
+            shutdown(c, SHUT_WR);
+            close(c);
+        }
     }
     if (dinleyici >= 0) close(dinleyici);
+    if (yerel >= 0) close(yerel);
 }

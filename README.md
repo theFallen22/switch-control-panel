@@ -88,6 +88,13 @@ Mac'te açılan sayfada:
 
 **Test:** Sunucu bilgisayarda gerçekten çalıştırılıp test edildi. curl ile 35'ten fazla senaryo denendi: giriş, kilit, PIN değişimi, `..` ve `%2e%2e` ile kaçış, null bayt, korumalı klasörler, büyük harf hilesi, 3 MB yükleme ve indirmede birebir bütünlük, üzerine yazma, otomatik kapanma. Bunun üstüne arayüz gerçek bir tarayıcıda baştan sona kullanıldı. Bellek hatası denetleyicisi (AddressSanitizer) sıfır hata buldu.
 
+### sLaunch widget'ı
+Mac bağlantısı modülü, sLaunch ana menüsündeki **Kontrol Merkezi widget'ı** için Switch'in kendi içinde salt okunur bir durum adresi açar: `http://127.0.0.1:8081/durum`.
+- Sadece Switch'in kendisinden erişilir; ağdaki başka cihazlar bu porta bağlanamaz.
+- PIN istemez çünkü yalnızca durum bilgisini verir (batarya, sıcaklıklar, fan, frekanslar, RAM, açık oyun). Dosya listeleme, indirme, yükleme, silme gibi işlemler yine sadece PIN'li 8080 portundan yapılır.
+- "Kablosuz erişim" kapalıyken de çalışır. Widget'ın çalışması için Mac bağlantısı ekranında **Açılışta başlat**'ı açman yeterli.
+- 8081 portu bu iş için ayrıldığından Mac bağlantısının portu 8081 yapılamaz.
+
 ### Isı uyarısı
 Panel açıkken SoC sıcaklığı eşiği (varsayılan 70°C) geçerse dakikada en fazla bir kez uyarı verir. Panel kapalıyken uyarı için arka plan modülü gerekiyor (sonraki aşama).
 
