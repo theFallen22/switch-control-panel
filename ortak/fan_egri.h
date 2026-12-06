@@ -6,6 +6,7 @@
 // en az %70'e, 76°C'de %100'e çıkar.
 #pragma once
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +20,7 @@ extern "C" {
 #define KMFAN_FAN_KODU   0x3D000001u
 #define KMFAN_AYAR       "sdmc:/config/kontrol-merkezi/fan.ini"
 #define KMFAN_GUNLUK     "sdmc:/config/kontrol-merkezi/fan.log"
+#define KMFAN_OYUN_AYAR  "sdmc:/config/kontrol-merkezi/fan-oyun.ini"  // TID=mod,sabit
 #define KMFAN_MODUL      "sdmc:/atmosphere/contents/" KMFAN_TID_STR "/exefs.nsp"
 #define KMFAN_BOOT_FLAG  "sdmc:/atmosphere/contents/" KMFAN_TID_STR "/flags/boot2.flag"
 
@@ -115,6 +117,69 @@ static inline int kmfanAyarYaz(const KmFanAyar* a) {
     fprintf(f, "[fan]\nmod=%d\nsabit=%d\n", a->mod, a->sabitYuzde);
     fclose(f);
     return 1;
+}
+
+
+// ─── Oyuna özel fan modu ─────────────────────────────────────────────────────
+// fan-oyun.ini satırları: "0100ABCD12340000=2,60" (mod, sabit yüzde).
+// Listede olmayan oyunlar genel ayarı kullanır.
+static inline int kmfanOyunOku(uint64_t tid, KmFanAyar* out) {
+    if (!tid) return 0;
+    FILE* f = fopen(KMFAN_OYUN_AYAR, "r");
+    if (!f) return 0;
+    char satir[64];
+    int bulundu = 0;
+    while (!bulundu && fgets(satir, sizeof(satir), f)) {
+        char* eq = strchr(satir, '=');
+        if (!eq || eq - satir != 16) continue;
+        *eq = '\0';
+        if (strtoull(satir, NULL, 16) != tid) continue;
+        char* virgul = NULL;
+        const long mod = strtol(eq + 1, &virgul, 10);
+        const long sabit = (virgul && *virgul == ',') ? strtol(virgul + 1, NULL, 10) : 60;
+        if (mod >= 0 && mod < KMFAN_MOD_SAYISI) {
+            out->mod = (int)mod;
+            out->sabitYuzde = (sabit >= 0 && sabit <= 100) ? (int)sabit : 60;
+            bulundu = 1;
+        }
+    }
+    fclose(f);
+    return bulundu;
+}
+
+// mod < 0: oyunu listeden çıkar (genel ayara döner)
+static inline int kmfanOyunYaz(uint64_t tid, int mod, int sabit) {
+    char satirlar[64][40];
+    int n = 0;
+    FILE* f = fopen(KMFAN_OYUN_AYAR, "r");
+    if (f) {
+        char satir[64];
+        while (n < 63 && fgets(satir, sizeof(satir), f)) {
+            if (strlen(satir) < 18 || satir[16] != '=') continue;
+            char t[17];
+            memcpy(t, satir, 16); t[16] = '\0';
+            if (strtoull(t, NULL, 16) == tid) continue;
+            satir[strcspn(satir, "\r\n")] = '\0';
+            snprintf(satirlar[n++], sizeof(satirlar[0]), "%.39s", satir);
+        }
+        fclose(f);
+    }
+    if (mod >= 0) snprintf(satirlar[n++], sizeof(satirlar[0]), "%016llX=%d,%d", (unsigned long long)tid, mod, sabit);
+    f = fopen(KMFAN_OYUN_AYAR, "w");
+    if (!f) return 0;
+    for (int i = 0; i < n; ++i) fprintf(f, "%s\n", satirlar[i]);
+    fclose(f);
+    return 1;
+}
+
+static inline int kmfanOyunSayisi(void) {
+    FILE* f = fopen(KMFAN_OYUN_AYAR, "r");
+    if (!f) return 0;
+    char satir[64];
+    int n = 0;
+    while (fgets(satir, sizeof(satir), f)) if (strlen(satir) >= 18 && satir[16] == '=') ++n;
+    fclose(f);
+    return n;
 }
 
 #ifdef __cplusplus

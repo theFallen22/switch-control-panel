@@ -12,7 +12,7 @@ Switch Lite için kendi overlay'imiz. Ultrahand menüsünden (ZL + ZR + ↓) aç
 ### Ana ekran (gösterge paneli)
 Saniyede bir yenilenir.
 - **Oyun kartı:** açık oyunun adı, aktif profili, toplam oynama süresi ve kaç kez açıldığı. Ana menüdeysen son oynadığın oyun.
-- **Batarya:** yüzde (renkli), şarj durumu ve **tahmini kalan süre**.
+- **Batarya:** yüzde (renkli), şarj durumu, pildeyken **tahmini kalan süre**, şarjdayken **dolma süresi**. Şarj sınırı şarjı durdurduysa "Sınırda bekliyor".
 - **Sıcaklık:** SoC büyük, PCB ve yüzey küçük. Yeşil < 55°, sarı < 65°, üstü kırmızı.
 - **Saat hızları:** anlık CPU / GPU / MEM ve **RAM yükü**. Güvenli sınırın üstü sarı.
 - **Wi-Fi:** ağ adı, sinyal çubukları, IP adresi.
@@ -34,15 +34,16 @@ Hiçbir oyuna otomatik overclock yapılmaz. Güvenli sınırın (CPU 1224 / GPU 
 
 ### Detaylar
 - **Canlı izleme:** son 60 saniyenin grafikleri. SoC sıcaklığı, pil tüketimi (W), CPU ve GPU frekansı. Her birinde en az / ortalama / en çok değer.
-- **Batarya:** doluluk, durum, kalan süre, anlık ve ortalama güç, **pil sağlığı (%)**, voltaj, pil sıcaklığı, şarj akımı sınırı.
+- **Batarya:** doluluk, durum, kalan / dolma süresi, anlık ve ortalama güç, **pil sağlığı (%)**, voltaj, pil sıcaklığı, şarj akımı sınırı.
+- **Şarj sınırı:** pil seçtiğin yüzdeye (%60 / 70 / 80 / 85 / 90) gelince şarj durur, Switch prizden çalışmaya devam eder; 5 puan düşünce şarj yeniden başlar. Sık şarjda kalan Lite'ın pil ömrünü uzatır. km-ag modülü uygular ve açılışta başlar. Şarj aleti çıkınca, sınırı kapatınca ya da pil %20'nin altındaysa şarj her zaman açılır.
 - **Pil günlüğü (uyku tüketimi):** panel her açıldığında yüzde ve saat kaydedilir. Uyutmadan önce bir kez, uyandırınca bir kez açarsan aradaki saatlik düşüşü gösterir ("%0.6/sa (uyku?)").
 - **Depolama ve ağ:** SD ve dahili hafıza doluluğu, albümdeki görsel / video sayısı ve boyutu, ağ adı, sinyal, IP.
 
 ### Sistem
-- **Hızlı işlemler:** ekran parlaklığı, sys-clk aç/kapa, geçici frekansları temizle, Status Monitor (mini HUD ve FPS sayacı), FPSLocker ve sys-clk overlay'ine tek tuşla geçiş, bildirim testi, **yeniden başlat / kapat** (iki kez A).
+- **Hızlı işlemler:** ekran parlaklığı, **Wi-Fi aç/kapa** (uçak modu), sys-clk aç/kapa, geçici frekansları temizle, Status Monitor (mini HUD ve FPS sayacı), FPSLocker ve sys-clk overlay'ine tek tuşla geçiş, bildirim testi, **yeniden başlat / kapat** (iki kez A).
 - **Yedekler:** sys-clk ayarının yedeğini al / geri yükle.
 - **Ayarlar:** ısı uyarısı açık/kapalı ve eşiği (60–80°C), overclock onayı, pil günlüğünü sıfırla.
-- **Sistem kontrolü:** model, HOS, Atmosphère, sys-clk sürümü; SaltyNX / FPSLocker / Status Monitor kurulu mu; hangi sistem servislerine erişilebildiği.
+- **Sistem kontrolü:** **Nintendo kalkanı** (emuMMC'de misin, `atmosphere/hosts` Nintendo'yu engelliyor mu, internet açık mı; yeşil / sarı / kırmızı), model, HOS, Atmosphère, sys-clk sürümü; SaltyNX / FPSLocker / Status Monitor kurulu mu; hangi sistem servislerine erişilebildiği.
 
 ### Fan kontrolü
 Switch'te fanı normalde sistemin termal servisi yönetir. Fan modülü bunun yerine senin seçtiğin modu uygular.
@@ -63,30 +64,47 @@ Switch'te fanı normalde sistemin termal servisi yönetir. Fan modülü bunun ye
 - Modül hiçbir hatada konsolu çökertmez. Başlarken bir servis açılamazsa hiçbir şey yapmadan kapanır.
 - Fan hızı yükselirken hızlı, düşerken yavaş değişir. Güvenlik tabanı bu yavaşlamayı beklemez.
 
+**Oyuna özel fan modu:** Fan ekranındaki "Bu oyun için" satırıyla açık oyuna ayrı bir mod verebilirsin (ör. ağır oyunda Serin, hafif oyunda Sessiz). O oyun açılınca modül bu modu kullanır, menüye dönünce genel moda geçer. Güvenlik tabanı burada da geçerli. Ayarlar `fan-oyun.ini`'de durur.
+
 **Fan ekranında:** anlık fan yüzdesi ve SoC sıcaklığı, seçili eğrinin ve güvenlik tabanının grafiği (sarı çizgi şu anki sıcaklık), mod seçimi, sabit hız kaydırıcısı, modülün durumu, "Açılışta başlat" ve "Modülü durdur". Fan yüzdesi ana ekrandaki sıcaklık kartında ve Canlı izleme'de de görünür.
 
 ### Mac bağlantısı (kablosuz)
 Mac'e hiçbir şey kurmadan, Safari'den Switch'e bağlanırsın.
 
 1. Switch'te Kontrol Merkezi → **Mac bağlantısı** → "Kablosuz erişim"i aç.
-2. Ekranda bir adres (ör. `http://192.168.1.34:8080`) ve 6 haneli bir PIN görünür.
-3. Mac'te Safari'ye adresi yaz, PIN'i gir.
+2. Ekranda `http://switch.local:8080` adresi, altında yedek olarak IP adresi (ör. `http://192.168.1.34:8080`) ve 6 haneli bir PIN görünür.
+3. Mac'te Safari'ye `switch.local:8080` yaz, PIN'i gir. Mac seni **30 gün hatırlar**: Switch'i kapatıp açsan da tekrar PIN sormaz. İstersen sayfayı Safari'de yer imlerine ekle.
+
+`switch.local` adresi IP değişse de hep aynı kalır. Bazı ağlar (okul/iş Wi-Fi'ları) bu tür adresleri engeller; o zaman ekrandaki IP adresini kullan.
 
 Mac'te açılan sayfada:
-- **Durum:** açık oyun, batarya, SoC sıcaklığı, fan, CPU/GPU/bellek frekansı ve RAM yükü (2 saniyede bir yenilenir).
-- **Dosyalar:** SD kartı gez, dosya indir, **sürükle bırak ile yükle** (ilerleme çubuğuyla), klasör oluştur, sil. Aynı adda dosya varsa üzerine yazmadan önce sorar.
+- **Durum:** açık oyun, batarya (kalan / dolma süresi, şarj sınırı), SoC sıcaklığı, fan, CPU/GPU/bellek frekansı, RAM yükü, pil sağlığı (2 saniyede bir yenilenir). Altında **Nintendo kalkanı**, şarj sınırı, SD doluluğu, Atmosphère ve firmware sürümü. **Son saatler** grafiği: pil ve SoC sıcaklığı (modül 2 dakikada bir kaydeder, son 24 saat) ve **hangi oyunun ne kadar pil yediği ve ısıttığı** tablosu.
+- **Oyunlar:** yüklü bütün oyunlar ikonlarıyla; toplam oynama süresi, kaç kez açıldığı, son oynama tarihi. Ara, son oynanana / en çok oynanana / ada göre sırala. **Kaydı indir:** oyunun kaydını zip olarak Mac'e indirir (her kullanıcı için ayrı). Kayıt salt okunur açılır, Switch'teki kayda dokunulmaz. Oyun açıkken açılmazsa oyunu kapat. Zip'i JKSV ile geri yükleyebilirsin.
+- **Ekran:** Switch'in o anki ekran görüntüsü; "Canlı" ile 2,5 saniyede bir yenilenir, "İndir" ile Mac'e kaydedilir.
+- **Dosyalar:** SD kartı gez, dosya indir, **sürükle bırak ile yükle** (ilerleme çubuğuyla), klasör oluştur, sil. Aynı adda dosya varsa üzerine yazmadan önce sorar. `.ini`, `.txt`, `.json`, `.cfg` gibi ayar dosyalarını **Düzenle** ile tarayıcıda düzenleyebilirsin (⌘S kaydeder); eski hali `.bak` olarak kalır.
 - **Albüm:** ekran görüntüleri ve videolar, en yeniler üstte. Büyük görmek için tıkla. **Yenileri indir** bir önceki indirmenden sonra çektiklerini indirir. Seçip toplu indirebilir ya da silebilirsin.
+- **Modlar:** `atmosphere/contents` içindeki oyun modları (romfs, exefs, cheats…) oyun adı ve ikonuyla. Anahtarla kapatınca mod silinmez, `atmosphere/kapali_modlar`'a taşınır; açınca geri gelir. Sistem modüllerine (sys-clk, km-fan…) dokunulmaz.
+
+**iPhone'dan da çalışır:** aynı adresi iPhone Safari'de aç, Paylaş → **Ana Ekrana Ekle**. Uygulama gibi açılır, telefona uygun düzende görünür.
 
 **Güvenlik:**
 - Erişim varsayılan olarak **kapalı**. Kapalıyken modül çalışmaz ve ağda hiçbir şey dinlemez.
-- Her bağlantı PIN ister. 5 yanlış denemede 1 dakika kilitlenir. "Yeni PIN oluştur" açık oturumları hemen düşürür.
+- Yeni bir cihaz PIN ister ve 30 gün hatırlanır. 5 yanlış denemede 1 dakika kilitlenir. "Yeni PIN oluştur" ya da sayfadaki **Çıkış** hatırlanan bütün cihazların oturumunu hemen düşürür.
+- `switch.local` yanıtlayıcısı da sadece erişim açıkken çalışır.
 - Varsayılan olarak 30 dakika hareketsiz kalırsa kendiliğinden kapanır (15 / 30 / 60 dk / kapanmaz).
 - `/Nintendo`, `/bootloader`, `emuMMC` ve Atmosphère'in çekirdek dosyalarına **yazılamaz** ve silinemez. Albümden silmek serbest. Atmosphère'de sadece `contents`, `config`, `exefs_patches`, `kip_patches`, `hosts` klasörlerine yazılabilir (mod yüklemek için).
 - `..` gibi yollarla SD kartın dışına çıkılamaz. SD'deki dosyalar tarayıcıda asla kod olarak çalıştırılmaz.
 - Klasörler sadece boşsa silinir.
 - Sadece aynı Wi-Fi'daki cihazlar erişebilir; internete açılmaz. Konsol uyurken bağlantı kopar.
 
-**Test:** Sunucu bilgisayarda gerçekten çalıştırılıp test edildi. curl ile 35'ten fazla senaryo denendi: giriş, kilit, PIN değişimi, `..` ve `%2e%2e` ile kaçış, null bayt, korumalı klasörler, büyük harf hilesi, 3 MB yükleme ve indirmede birebir bütünlük, üzerine yazma, otomatik kapanma. Bunun üstüne arayüz gerçek bir tarayıcıda baştan sona kullanıldı. Bellek hatası denetleyicisi (AddressSanitizer) sıfır hata buldu.
+**Test:** Sunucu bilgisayarda gerçekten çalıştırılıp test edildi. curl ile 35'ten fazla senaryo denendi: giriş, kilit, PIN değişimi, `..` ve `%2e%2e` ile kaçış, null bayt, korumalı klasörler, büyük harf hilesi, 3 MB yükleme ve indirmede birebir bütünlük, üzerine yazma, otomatik kapanma. Bunun üstüne arayüz gerçek bir tarayıcıda baştan sona kullanıldı. Bellek hatası denetleyicisi (AddressSanitizer) sıfır hata buldu. v1.4.0'daki yeni kısımlar da aynı şekilde denendi: kayıt zip'i Python ve `unzip` ile açılıp içeriği birebir karşılaştırıldı, şarj sınırı %80'de durdurma / %75'te başlatma / alet çıkınca açma senaryolarıyla, mod aç-kapa ve sistem modülü koruması, düzenleyicinin `.bak` yedeği. Sayfa hem Mac hem iPhone boyutunda (açık ve koyu tema) gerçek tarayıcıda açılıp ekran görüntüleriyle kontrol edildi.
+
+### sLaunch widget'ı
+Mac bağlantısı modülü, sLaunch ana menüsündeki **Kontrol Merkezi widget'ı** için Switch'in kendi içinde salt okunur bir durum adresi açar: `http://127.0.0.1:8081/durum`.
+- Sadece Switch'in kendisinden erişilir; ağdaki başka cihazlar bu porta bağlanamaz.
+- PIN istemez çünkü yalnızca durum bilgisini verir (batarya, sıcaklıklar, fan, frekanslar, RAM, açık oyun). Dosya listeleme, indirme, yükleme, silme gibi işlemler yine sadece PIN'li 8080 portundan yapılır.
+- "Kablosuz erişim" kapalıyken de çalışır. Widget'ın çalışması için Mac bağlantısı ekranında **Açılışta başlat**'ı açman yeterli.
+- 8081 portu bu iş için ayrıldığından Mac bağlantısının portu 8081 yapılamaz.
 
 ### Isı uyarısı
 Panel açıkken SoC sıcaklığı eşiği (varsayılan 70°C) geçerse dakikada en fazla bir kez uyarı verir. Panel kapalıyken uyarı için arka plan modülü gerekiyor (sonraki aşama).
@@ -147,7 +165,11 @@ sudo dkp-pacman -S switch-dev switch-curl switch-zlib switch-mbedtls switch-mini
 | `/config/kontrol-merkezi/pil-gunlugu.csv` | Pil günlüğü, son 40 kayıt |
 | `/config/kontrol-merkezi/fan.ini` | Fan modu ve sabit hız |
 | `/config/kontrol-merkezi/fan.log` | Fan modülünün olay günlüğü (her açılışta sıfırlanır) |
-| `/config/kontrol-merkezi/ag.ini` | Mac bağlantısı: açık/kapalı, PIN, port, otomatik kapanma |
+| `/config/kontrol-merkezi/ag.ini` | Mac bağlantısı: açık/kapalı, PIN, port, otomatik kapanma, şarj sınırı |
+| `/config/kontrol-merkezi/oturum.txt` | Mac'in 30 gün hatırlanması için oturum anahtarı |
+| `/config/kontrol-merkezi/fan-oyun.ini` | Oyuna özel fan modları |
+| `/config/kontrol-merkezi/oyun-adlari.txt`, `ikon/` | Mac sayfası için oyun adı ve ikon önbelleği |
+| `/atmosphere/kapali_modlar/` | Mac sayfasından kapatılan modlar |
 | `/config/ultrahand/notifications/` | Sadece "bildirim dene" butonunda |
 
 Başka hiçbir sistem dosyasına ya da ayara yazmaz.
@@ -161,6 +183,8 @@ Başka hiçbir sistem dosyasına ya da ayara yazmaz.
 - **Fan modülünü açılışta başlatmamak:** Fan kontrolü → "Açılışta başlat"ı kapat, ya da `/atmosphere/contents/00FF00004B4D4346/flags/boot2.flag` dosyasını sil.
 - **Fan modülünü tamamen kaldırmak:** `/atmosphere/contents/00FF00004B4D4346/` klasörünü sil ve yeniden başlat.
 - **Mac bağlantısını kapatmak:** Mac bağlantısı → "Kablosuz erişim"i kapat. Açılışta başlamıyorsa modül tamamen durur.
+- **Şarj sınırını kapatmak:** Batarya → Şarj sınırı → "Kapalı". Şarj hemen açılır. Bir sorun olursa konsolu yeniden başlatmak da şarjı açar.
+- **Bir oyunun fan modunu kaldırmak:** o oyun açıkken Fan kontrolü → Bu oyun için → "Genel ayar".
 - **Mac modülünü tamamen kaldırmak:** `/atmosphere/contents/00FF00004B4D4147/` klasörünü sil.
 - **Paneli tamamen kaldırmak:** `/switch/.overlays/kontrol-merkezi.ovl` ve `/config/kontrol-merkezi/` klasörünü sil.
 
@@ -179,7 +203,7 @@ Hızlı işlemler ekranından FPSLocker'a tek tuşla geçebilirsin.
 
 ## Durum
 
-v1.3.0. Kod gerçek libnx, libultrahand ve sys-clk başlıklarına karşı tip kontrolünden geçti ve Makefile tüm kaynakları doğru topluyor. Fan eğrileri bilgisayarda birim testinden geçti. Konsolda henüz çalıştırılmadı; fan modülünü ilk denediğinde Fan kontrolü ekranında sıcaklığı ve fan yüzdesini birkaç dakika izle. İlk açılışta bir sorun olursa ekranın fotoğrafı yeterli.
+v1.4.0. Kod gerçek libnx, libultrahand ve sys-clk başlıklarına karşı tip kontrolünden geçti ve Makefile tüm kaynakları doğru topluyor. Fan eğrileri bilgisayarda birim testinden geçti. Konsolda henüz çalıştırılmadı; fan modülünü ilk denediğinde Fan kontrolü ekranında sıcaklığı ve fan yüzdesini birkaç dakika izle. İlk açılışta bir sorun olursa ekranın fotoğrafı yeterli.
 
 ## Geliştirici notu
 
@@ -194,5 +218,4 @@ v1.3.0. Kod gerçek libnx, libultrahand ve sys-clk başlıklarına karşı tip k
 
 ## Sonraki aşama
 
-- Fan modülüne bildirimler eklemek: panel kapalıyken de düşük pil ve aşırı ısınma uyarısı, uyku tüketimini otomatik kaydetme
-- Mac'ten Switch durumunu görme
+- Oyunlar sekmesine HowLongToBeat süreleri (bir aracı sunucu gerekir: HLTB tarayıcıdan doğrudan sorguya izin vermiyor)

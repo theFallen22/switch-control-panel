@@ -108,7 +108,10 @@ static void paneliCiz(R* r, s32 x, s32 y, s32 w, s32 /*h*/) {
         r->drawString(b, false, x + 14, cy + 54, 28, R::a(bataryaRengi(a.batarya)));
         std::string alt = sarjMetni(a.sarj);
         const std::string kalan = kalanSureMetni();
-        if (!kalan.empty()) alt += " · " + kalan;
+        const int dolum = dolumDakika();
+        if (a.sarj != PsmChargerType_Unconnected && !a.sarjIzni) alt = "Sınırda bekliyor (%" + std::to_string(agAyari.sarjSinir) + ")";
+        else if (dolum > 0) alt += " · ~" + sureMetni(static_cast<u64>(dolum));
+        else if (!kalan.empty()) alt += " · " + kalan;
         else if (a.ctxOk) {
             snprintf(b, sizeof(b), " · %+.1f W", a.ctx.power[SysClkPowerSensor_Avg] / 1000.0f);
             alt += b;
@@ -549,8 +552,13 @@ public:
         ekle(list, "Doluluk", [] { return anlik.psmOk ? "%" + std::to_string(anlik.batarya) : std::string("-"); });
         ekle(list, "Durum", [] { return std::string(sarjMetni(anlik.sarj)); });
         ekle(list, "Kalan süre (tahmini)", [] {
+            if (anlik.sarj != PsmChargerType_Unconnected) {
+                if (!anlik.sarjIzni) return std::string("sınırda bekliyor");
+                const int d = dolumDakika();
+                return d > 0 ? "dolmasına ~" + sureMetni(static_cast<u64>(d)) : std::string("şarjda");
+            }
             const std::string k = kalanSureMetni();
-            return k.empty() ? std::string(anlik.sarj != PsmChargerType_Unconnected ? "şarjda" : "hesaplanıyor") : k;
+            return k.empty() ? std::string("hesaplanıyor") : k;
         });
         ekle(list, "Anlık güç", [] {
             if (!anlik.ctxOk) return std::string("-");
@@ -563,6 +571,27 @@ public:
             char b[24];
             snprintf(b, sizeof(b), "%+.2f W", anlik.ctx.power[SysClkPowerSensor_Avg] / 1000.0f);
             return std::string(b);
+        });
+
+        list->addItem(new tsl::elm::CategoryHeader("Şarj sınırı (pil ömrü)"));
+        auto* sinir = new tsl::elm::ListItem("Şarjı durdur", sarjSiniriMetni(agAyari.sarjSinir));
+        sinir->setClickListener([sinir](u64 k) {
+            if (!(k & KEY_A)) return false;
+            const size_t n = sizeof(SARJ_SINIRLARI) / sizeof(SARJ_SINIRLARI[0]);
+            size_t i = 0;
+            while (i < n && SARJ_SINIRLARI[i] != agAyari.sarjSinir) ++i;
+            const int yeni = SARJ_SINIRLARI[(i + 1) % n];
+            if (yeni > 0 && !agModuluKurulu()) { bildir("km-ag modülü kurulu değil (README)"); return true; }
+            if (!sarjSiniriAyarla(yeni)) { bildir("Ayar yazılamadı"); return true; }
+            sinir->setValue(sarjSiniriMetni(yeni));
+            bildir(yeni ? "Şarj %" + std::to_string(yeni) + "'de duracak" : "Şarj sınırı kapalı");
+            return true;
+        });
+        list->addItem(sinir);
+        ekle(list, "Şarj durumu", [] {
+            if (!agAyari.sarjSinir) return std::string("sınır yok");
+            if (anlik.sarj == PsmChargerType_Unconnected) return std::string("şarj aleti takılı değil");
+            return std::string(anlik.sarjIzni ? "şarj oluyor" : "durduruldu, prizden çalışıyor");
         });
 
         list->addItem(new tsl::elm::CategoryHeader("Pil sağlığı"));
@@ -613,9 +642,14 @@ public:
         }
 
         list->addItem(bilgiKutusu({
-            "Kalan süre, pil sağlığı ve son ortalama",
-            "tüketimden hesaplanan kaba bir tahmindir.",
-        }), bilgiYuksekligi(2));
+            "Şarj sınırı: pil seçtiğin yüzdeye gelince",
+            "şarj durur, Switch prizden çalışır; 5 puan",
+            "düşünce yeniden başlar. Sık şarjda kalan",
+            "Lite'ın pil ömrünü uzatır. km-ag modülü",
+            "uygular (açılışta başlar). Şarj aleti",
+            "çıkınca ya da sınır kapanınca şarj açılır.",
+            "Kalan süre ve dolum süresi kaba tahmindir.",
+        }), bilgiYuksekligi(7));
 
         frame->setContent(list);
         return frame;
@@ -802,6 +836,36 @@ public:
         });
         list->addItem(hiz);
 
+        // Oyuna özel mod: açık (yoksa son) oyunda genel ayarın yerine geçer
+        const u64 oyun = anlik.tid ? anlik.tid : anlik.sonOyun;
+        if (oyun) {
+            list->addItem(new tsl::elm::CategoryHeader("Bu oyun için · " + oyunAdi(oyun)));
+            KmFanAyar o{};
+            const bool var = kmfanOyunOku(oyun, &o);
+            auto* item = new tsl::elm::ListItem("Fan modu", var ? kmfanModAdi(o.mod) : "Genel ayar");
+            item->setClickListener([item, oyun](u64 k) {
+                if (!(k & KEY_A)) return false;
+                // Genel → Sessiz → Dengeli → Serin → Sabit → Otomatik → Genel
+                static const int sira[] = { -1, KMFAN_SESSIZ, KMFAN_DENGELI, KMFAN_SERIN, KMFAN_SABIT, KMFAN_OTOMATIK };
+                KmFanAyar simdiki{};
+                const int su = kmfanOyunOku(oyun, &simdiki) ? simdiki.mod : -1;
+                size_t i = 0;
+                while (i < 6 && sira[i] != su) ++i;
+                const int yeni = sira[(i + 1) % 6];
+                if (yeni >= 0 && !fanModuluKurulu()) { bildir("Fan modülü kurulu değil (README)"); return true; }
+                if (!kmfanOyunYaz(oyun, yeni, fanAyari.sabitYuzde)) { bildir("Ayar yazılamadı"); return true; }
+                if (yeni >= 0) {
+                    fanAcilistaBaslat(true); // oyun her açıldığında uygulanabilsin
+                    if (!fanModuluCalisiyor()) fanModuluBaslat();
+                }
+                item->setValue(yeni >= 0 ? kmfanModAdi(yeni) : "Genel ayar");
+                return true;
+            });
+            list->addItem(item);
+            const int adet = kmfanOyunSayisi();
+            if (adet > 0) list->addItem(bilgiKutusu({ std::to_string(adet) + " oyunun kendi fan modu var." }), bilgiYuksekligi(1));
+        }
+
         list->addItem(new tsl::elm::CategoryHeader("Modül"));
         m_modulDurumu = new tsl::elm::ListItem("Durum");
         list->addItem(m_modulDurumu);
@@ -854,7 +918,7 @@ public:
 // ═════════════════════════════════════════════════════════════════════════════
 //  Mac bağlantısı (km-ag)
 // ═════════════════════════════════════════════════════════════════════════════
-static constexpr s32 MAC_PANEL_H = 168;
+static constexpr s32 MAC_PANEL_H = 192;
 
 static void macPaneliCiz(R* r, s32 x, s32 y, s32 w, s32) {
     const auto& a = anlik;
@@ -866,16 +930,20 @@ static void macPaneliCiz(R* r, s32 x, s32 y, s32 w, s32) {
     r->drawString(durum, false, x + 14, y + 28, 16, R::a(durumRenk), w - 28);
 
     r->drawString("Safari'de aç", false, x + 14, y + 58, 14, R::a(renk::etiket()));
+    const tsl::Color adresRenk = agAyari.acik ? renk::metin() : renk::soluk();
     char adres[48];
-    if (bagli) snprintf(adres, sizeof(adres), "http://%s:%d", ipMetni(a.ip).c_str(), agAyari.port);
-    else snprintf(adres, sizeof(adres), "-");
-    r->drawString(adres, false, x + 14, y + 86, 22, R::a(agAyari.acik ? renk::metin() : renk::soluk()), w - 28);
+    snprintf(adres, sizeof(adres), "http://switch.local:%d", agAyari.port);
+    r->drawString(adres, false, x + 14, y + 86, 22, R::a(adresRenk), w - 28);
+    // switch.local açılmazsa (bazı ağlar mDNS'i engeller) IP ile de girilir
+    if (bagli) snprintf(adres, sizeof(adres), "olmazsa: http://%s:%d", ipMetni(a.ip).c_str(), agAyari.port);
+    else snprintf(adres, sizeof(adres), "olmazsa: IP adresi (Wi-Fi bekleniyor)");
+    r->drawString(adres, false, x + 14, y + 110, 14, R::a(renk::soluk()), w - 28);
 
-    r->drawString("PIN", false, x + 14, y + 116, 14, R::a(renk::etiket()));
+    r->drawString("PIN · Mac 30 gün hatırlar", false, x + 14, y + 140, 14, R::a(renk::etiket()));
     std::string pin = agAyari.pin[0] ? std::string(agAyari.pin) : "------";
     std::string aralikli;
     for (size_t i = 0; i < pin.size(); ++i) { if (i == 3) aralikli += "  "; aralikli += pin[i]; aralikli += ' '; }
-    r->drawString(aralikli, true, x + 14, y + 148, 30, R::a(agAyari.acik ? tsl::onTextColor : renk::soluk()));
+    r->drawString(aralikli, true, x + 14, y + 172, 30, R::a(agAyari.acik ? tsl::onTextColor : renk::soluk()));
 }
 
 class MacGui : public tsl::Gui {
@@ -905,7 +973,7 @@ public:
             if (d && !agModuluCalisiyor()) bildir(agModuluBaslat() ? "Modül başlatıldı" : "Modül başlatılamadı");
             else bildir(d ? "Erişim açık" : "Erişim kapalı");
             // Açılışta başlamıyorsa kapatınca modülü tamamen durdur: bellek boşalsın
-            if (!d && srv.pmshell && !agAcilistaBasliyor() && agModuluCalisiyor()) {
+            if (!d && srv.pmshell && !agAcilistaBasliyor() && agAyari.sarjSinir == 0 && agModuluCalisiyor()) {
                 svcSleepThread(1200000000ULL); // dinleyiciyi kendisi kapatsın
                 pmshellTerminateProgram(KMAG_TID);
             }
@@ -938,6 +1006,7 @@ public:
         acilis->setStateChangedListener([](bool d) {
             if (!agModuluKurulu()) { bildir("Mac modülü kurulu değil"); return; }
             agAcilistaBaslat(d);
+            if (!d && agAyari.sarjSinir) bildir("Uyarı: şarj sınırı bu modülle çalışır");
         });
         list->addItem(acilis);
 
@@ -1006,6 +1075,17 @@ public:
                 for (int m = 0; m < SysClkModule_EnumMax; ++m) sysclkIpcRemoveOverride(static_cast<SysClkModule>(m));
                 bildir("Geçici frekanslar temizlendi");
             }));
+        }
+
+        if (srv.nifmYonetici) {
+            list->addItem(new tsl::elm::CategoryHeader("Kablosuz"));
+            bool wifi = true;
+            nifmIsWirelessCommunicationEnabled(&wifi);
+            auto* w = new tsl::elm::ToggleListItem("Wi-Fi", wifi);
+            w->setStateChangedListener([](bool d) {
+                bildir(R_SUCCEEDED(nifmSetWirelessCommunicationEnabled(d)) ? (d ? "Wi-Fi açıldı" : "Wi-Fi kapandı (uçak modu)") : "Değiştirilemedi");
+            });
+            list->addItem(w);
         }
 
         list->addItem(new tsl::elm::CategoryHeader("Diğer overlay'ler"));
@@ -1164,6 +1244,20 @@ public:
         auto* frame = new tsl::elm::OverlayFrame("Sistem Kontrolü", std::string("Kontrol Merkezi v") + SURUM);
         auto* list = new tsl::elm::List();
 
+        const KmKalkan k = kalkanHesapla();
+        list->addItem(new tsl::elm::CategoryHeader("Nintendo kalkanı"));
+        list->addItem(new tsl::elm::CustomDrawer([k](R* r, s32 x, s32 y, s32 w, s32) {
+            const tsl::Color c = k.seviye == 0 ? renk::yesil() : k.seviye == 1 ? renk::sari() : renk::kirmizi();
+            kart(r, x, y + 4, w, 48);
+            r->drawCircle(x + 22, y + 28, 6, true, R::a(c));
+            r->drawString(k.ozet, false, x + 38, y + 34, 16, R::a(renk::metin()), w - 48);
+        }), 56);
+        list->addItem(new tsl::elm::ListItem("emuMMC", k.emummc ? ult::CHECKMARK_SYMBOL : "sysMMC!"));
+        std::string hosts = k.dnsKapali ? "DNS kapalı" : !k.hostsDosya[0] ? "dosya yok"
+                          : std::string(k.hostsDosya) + " · " + std::to_string(k.engelSayisi) + " engel";
+        list->addItem(new tsl::elm::ListItem("Nintendo engeli", hosts));
+        list->addItem(new tsl::elm::ListItem("İnternet", k.internet ? "bağlı" : "yok"));
+
         list->addItem(new tsl::elm::CategoryHeader("Sürümler"));
         list->addItem(new tsl::elm::ListItem("Model", modelAdi()));
         list->addItem(new tsl::elm::ListItem("Firmware (HOS)", hosSurumu()));
@@ -1254,7 +1348,8 @@ public:
         list->addItem(menuSatiri("Hızlı işlemler", [] { tsl::changeTo<HizliIslemGui>(); }));
         list->addItem(menuSatiri("Yedekler", [] { tsl::changeTo<YedekGui>(); }));
         list->addItem(menuSatiri("Ayarlar", [] { tsl::changeTo<AyarlarGui>(); }));
-        list->addItem(menuSatiri("Sistem kontrolü", [] { tsl::changeTo<SistemGui>(); }));
+        list->addItem(menuSatiri("Sistem kontrolü", [] { tsl::changeTo<SistemGui>(); },
+                                 std::string("kalkan: ") + kalkanKisa(kalkanHesapla().seviye)));
 
         satiriGuncelle();
         frame->setContent(list);

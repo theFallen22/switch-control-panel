@@ -41,7 +41,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 #---------------------------------------------------------------------------------
 APP_TITLE	:= Kontrol Merkezi
 APP_AUTHOR	:= Talha
-APP_VERSION	:= 1.3.0
+APP_VERSION	:= 1.4.0
 TARGET		:= kontrol-merkezi
 BUILD		:= build
 SOURCES		:= source source/sysclk ortak

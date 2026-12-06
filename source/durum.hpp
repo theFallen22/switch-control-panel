@@ -25,6 +25,7 @@ extern "C" {
 }
 #include "ag_ayar.h"
 #include "fan_egri.h"
+#include "kalkan.h"
 #include "pwm_fan.h"
 
 namespace km {
@@ -88,6 +89,7 @@ struct Servisler {
     u32  sysclkApi = 0;
     char sysclkSurum[32] = {};
     bool psm = false, nifm = false, ns = false, lbl = false, pdm = false;
+    bool nifmYonetici = false; // nifm:a: Wi-Fi'yı açıp kapatabilir
     bool pwm = false, pmshell = false;
 };
 inline Servisler srv;
@@ -108,7 +110,9 @@ inline void servisleriBaslat() {
             }
         }
         srv.psm  = R_SUCCEEDED(psmInitialize());
-        srv.nifm = R_SUCCEEDED(nifmInitialize(NifmServiceType_User));
+        // Wi-Fi anahtarı için yönetici oturumu dene; olmazsa normal kullanıcı
+        srv.nifmYonetici = R_SUCCEEDED(nifmInitialize(NifmServiceType_Admin));
+        srv.nifm = srv.nifmYonetici || R_SUCCEEDED(nifmInitialize(NifmServiceType_User));
         srv.ns   = R_SUCCEEDED(nsInitialize());
         srv.lbl  = R_SUCCEEDED(lblInitialize());
         srv.pdm  = R_SUCCEEDED(pdmqryInitialize());
@@ -272,6 +276,7 @@ struct Anlik {
     bool psmOk = false;
     u32 batarya = 0;
     PsmChargerType sarj = PsmChargerType_Unconnected;
+    bool sarjIzni = true; // false = şarj sınırı şarjı durdurmuş
 
     bool netOk = false;
     NifmInternetConnectionType netTip{};
@@ -368,6 +373,8 @@ inline void guncelle(bool zorla = false) {
     if (srv.psm) {
         anlik.psmOk = R_SUCCEEDED(psmGetBatteryChargePercentage(&anlik.batarya));
         psmGetChargerType(&anlik.sarj);
+        bool izin = true;
+        anlik.sarjIzni = R_FAILED(psmIsBatteryChargingEnabled(&izin)) || izin;
     }
 
     if (srv.nifm) {
@@ -603,6 +610,59 @@ inline void agAcilistaBaslat(bool acik) {
         remove(KMAG_BOOT_FLAG);
     }
 }
+
+// ─── Şarj sınırı (km-ag uygular) ─────────────────────────────────────────────
+inline constexpr int SARJ_SINIRLARI[] = { 0, 80, 85, 90, 60, 70 };
+
+inline std::string sarjSiniriMetni(int s) { return s ? "%" + std::to_string(s) : std::string("Kapalı"); }
+
+// Şarj sınırını ayarla: modül açılışta başlar ve hemen çalışır. Kapatınca şarjı
+// modülü beklemeden kendimiz de açarız (modül durmuş olabilir).
+inline bool sarjSiniriAyarla(int s) {
+    agAyari.sarjSinir = s;
+    if (!agAyariYaz()) return false;
+    if (s > 0) {
+        if (!agModuluKurulu()) return false;
+        agAcilistaBaslat(true);
+        agModuluBaslat();
+    } else if (srv.psm) {
+        psmEnableBatteryCharging();
+    }
+    return true;
+}
+
+// Şarjdayken dolma süresi (dk), hedef = şarj sınırı ya da %100. -1 = hesaplanamıyor
+inline int dolumDakika() {
+    if (!anlik.ctxOk || !anlik.psmOk || anlik.sarj == PsmChargerType_Unconnected || !anlik.sarjIzni) return -1;
+    const int mw = anlik.ctx.power[SysClkPowerSensor_Avg];
+    if (mw < 300) return -1;
+    const int hedef = agAyari.sarjSinir > 0 ? agAyari.sarjSinir : 100;
+    if (static_cast<int>(anlik.batarya) >= hedef) return -1;
+    float saglik = anlik.pilOk ? anlik.pil.battery_age_percentage / 100000.0f : 1.0f;
+    saglik = std::clamp(saglik, 0.5f, 1.0f);
+    const float wh = LITE_PIL_WH * saglik * (hedef - static_cast<int>(anlik.batarya)) / 100.0f;
+    // Son %20'de şarj yavaşlar: kaba bir pay
+    const int yavas = hedef > 80 ? static_cast<int>((hedef - std::max<int>(anlik.batarya, 80)) * 0.6f) : 0;
+    return std::max(1, static_cast<int>(wh / (mw / 1000.0f) * 60.0f) + yavas);
+}
+
+// ─── Nintendo kalkanı ────────────────────────────────────────────────────────
+inline KmKalkan kalkanHesapla() {
+    KmKalkan k{};
+    u64 emu = 0;
+    if (R_SUCCEEDED(splInitialize())) {
+        if (R_SUCCEEDED(splGetConfig(static_cast<SplConfigItem>(65007), &emu))) k.emummc = emu != 0; // ExosphereEmummcType
+        splExit();
+    }
+    k.internet = anlik.netOk && anlik.netDurum == NifmInternetConnectionStatus_Connected;
+    kalkanDegerlendir(&k);
+    return k;
+}
+
+inline const char* kalkanKisa(int seviye) {
+    return seviye == 0 ? "güvende" : seviye == 1 ? "dikkat" : "risk";
+}
+
 
 // ─── Yedekleme ───────────────────────────────────────────────────────────────
 inline bool oturumdaYedeklendi = false;
