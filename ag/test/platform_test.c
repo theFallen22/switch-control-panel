@@ -3,6 +3,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <arpa/inet.h>
 #include "platform.h"
 #include "sunucu.h"
 
@@ -12,6 +13,7 @@ uint64_t platformMs(void) {
     return (uint64_t)t.tv_sec * 1000ULL + (uint64_t)t.tv_nsec / 1000000ULL;
 }
 void platformUyu(unsigned ms) { usleep(ms * 1000); }
+uint32_t platformIp(void) { return htonl(0x7F000001); } // 127.0.0.1
 void platformRastgele(void* buf, size_t n) {
     FILE* f = fopen("/dev/urandom", "rb");
     if (f) { if (fread(buf, 1, n, f) != n) memset(buf, 7, n); fclose(f); }

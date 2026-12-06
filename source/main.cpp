@@ -854,7 +854,7 @@ public:
 // ═════════════════════════════════════════════════════════════════════════════
 //  Mac bağlantısı (km-ag)
 // ═════════════════════════════════════════════════════════════════════════════
-static constexpr s32 MAC_PANEL_H = 168;
+static constexpr s32 MAC_PANEL_H = 192;
 
 static void macPaneliCiz(R* r, s32 x, s32 y, s32 w, s32) {
     const auto& a = anlik;
@@ -866,16 +866,20 @@ static void macPaneliCiz(R* r, s32 x, s32 y, s32 w, s32) {
     r->drawString(durum, false, x + 14, y + 28, 16, R::a(durumRenk), w - 28);
 
     r->drawString("Safari'de aç", false, x + 14, y + 58, 14, R::a(renk::etiket()));
+    const tsl::Color adresRenk = agAyari.acik ? renk::metin() : renk::soluk();
     char adres[48];
-    if (bagli) snprintf(adres, sizeof(adres), "http://%s:%d", ipMetni(a.ip).c_str(), agAyari.port);
-    else snprintf(adres, sizeof(adres), "-");
-    r->drawString(adres, false, x + 14, y + 86, 22, R::a(agAyari.acik ? renk::metin() : renk::soluk()), w - 28);
+    snprintf(adres, sizeof(adres), "http://switch.local:%d", agAyari.port);
+    r->drawString(adres, false, x + 14, y + 86, 22, R::a(adresRenk), w - 28);
+    // switch.local açılmazsa (bazı ağlar mDNS'i engeller) IP ile de girilir
+    if (bagli) snprintf(adres, sizeof(adres), "olmazsa: http://%s:%d", ipMetni(a.ip).c_str(), agAyari.port);
+    else snprintf(adres, sizeof(adres), "olmazsa: IP adresi (Wi-Fi bekleniyor)");
+    r->drawString(adres, false, x + 14, y + 110, 14, R::a(renk::soluk()), w - 28);
 
-    r->drawString("PIN", false, x + 14, y + 116, 14, R::a(renk::etiket()));
+    r->drawString("PIN · Mac 30 gün hatırlar", false, x + 14, y + 140, 14, R::a(renk::etiket()));
     std::string pin = agAyari.pin[0] ? std::string(agAyari.pin) : "------";
     std::string aralikli;
     for (size_t i = 0; i < pin.size(); ++i) { if (i == 3) aralikli += "  "; aralikli += pin[i]; aralikli += ' '; }
-    r->drawString(aralikli, true, x + 14, y + 148, 30, R::a(agAyari.acik ? tsl::onTextColor : renk::soluk()));
+    r->drawString(aralikli, true, x + 14, y + 172, 30, R::a(agAyari.acik ? tsl::onTextColor : renk::soluk()));
 }
 
 class MacGui : public tsl::Gui {

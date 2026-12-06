@@ -44,6 +44,11 @@
 #define JSON_MAKS     (1024 * 1024)
 #define BEKLEME_MS    15000
 #define DOSYA_MAKS    0xFFFFFFFFLL   // FAT32 dosya sınırı
+#define OTURUM_SURE_SN (30 * 24 * 3600)  // "bu Mac'i hatırla": 30 gün
+#define BEKLEYEN_MAKS 8                  // istek göndermemiş bağlantılar
+#define BEKLEYEN_SURE 10000              // ms; boş bağlantı bu kadar bekletilir
+#define MDNS_PORT     5353
+#define MDNS_AD       "switch"           // http://switch.local
 
 static char     g_baslik[BASLIK_MAKS + 1];
 static char     g_tampon[TAMPON];
@@ -291,10 +296,39 @@ static const char* dosyaTuru(const char* ad, int* gosterilebilir) {
 }
 
 // ─── Oturum ──────────────────────────────────────────────────────────────────
+// Oturum anahtarı SD'de saklanır: modül yeniden başlasa da tarayıcı girişli kalır.
+// PIN değişince (ya da "Yeni PIN oluştur") anahtar yenilenir ve eski oturumlar düşer.
+static void tokenKaydet(void) {
+    FILE* f = fopen(KMAG_OTURUM, "w");
+    if (!f) return;
+    fprintf(f, "pin=%s\ntoken=%s\n", g_tokenPin, g_token);
+    fclose(f);
+}
+
 static void tokenYenile(void) {
     unsigned char r[TOKEN_UZ / 2];
     platformRastgele(r, sizeof(r));
     for (size_t i = 0; i < sizeof(r); ++i) snprintf(g_token + i * 2, 3, "%02x", r[i]);
+    memcpy(g_tokenPin, g_ayar.pin, sizeof(g_tokenPin));
+    tokenKaydet();
+}
+
+// Kayıtlı anahtar bu PIN'e aitse onu kullan; değilse yenisini üret
+static void tokenHazirla(void) {
+    FILE* f = fopen(KMAG_OTURUM, "r");
+    char pin[16] = "", tok[TOKEN_UZ + 8] = "", satir[96];
+    if (f) {
+        while (fgets(satir, sizeof(satir), f)) {
+            satir[strcspn(satir, "\r\n")] = '\0';
+            if (!strncmp(satir, "pin=", 4)) snprintf(pin, sizeof(pin), "%.15s", satir + 4);
+            else if (!strncmp(satir, "token=", 6)) snprintf(tok, sizeof(tok), "%.39s", satir + 6);
+        }
+        fclose(f);
+    }
+    int gecerli = strlen(tok) == TOKEN_UZ && strlen(g_ayar.pin) == 6 && !strcmp(pin, g_ayar.pin);
+    for (int i = 0; gecerli && i < TOKEN_UZ; ++i) gecerli = isxdigit((unsigned char)tok[i]) != 0;
+    if (!gecerli) { tokenYenile(); return; }
+    memcpy(g_token, tok, TOKEN_UZ + 1);
     memcpy(g_tokenPin, g_ayar.pin, sizeof(g_tokenPin));
 }
 
@@ -399,11 +433,12 @@ static int rGiris(int fd, const Istek* r) {
     }
     g_yanlis = 0;
     char ek[160];
-    snprintf(ek, sizeof(ek), "Set-Cookie: km=%s; Path=/; HttpOnly; SameSite=Strict\r\n", g_token);
+    snprintf(ek, sizeof(ek), "Set-Cookie: km=%s; Path=/; Max-Age=%d; HttpOnly; SameSite=Strict\r\n", g_token, OTURUM_SURE_SN);
     return yanit(fd, 200, "application/json", "{\"tamam\":true}", 14, ek);
 }
 
 static int rCikis(int fd) {
+    tokenYenile(); // çıkış: hatırlanan bütün cihazlardaki oturumlar düşer
     return yanit(fd, 200, "application/json", "{\"tamam\":true}", 14,
                  "Set-Cookie: km=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict\r\n");
 }
@@ -699,8 +734,125 @@ static void baglantiIsle(int fd) {
     else hata(fd, 404, "Bulunamadı");
 }
 
+// ─── Yerel durum (sLaunch widget'ı için) ─────────────────────────────────────
+// Sadece 127.0.0.1'e bağlanır: Switch'in kendi içinden erişilir, ağdan erişilemez.
+// PIN istemez ama yalnızca /durum'u (salt okunur JSON) verir; dosyalara dokunmaz.
+// Mac bağlantısı kapalıyken de açıktır. Hareketsizlik sayacını etkilemez.
+static void yerelIsle(int fd) {
+    Istek r;
+    const int okuma = istekOku(fd, &r);
+    if (okuma < 0) return;
+    if (okuma > 0) { hata(fd, okuma, "Geçersiz istek"); return; }
+    if (!strcmp(r.yontem, "GET") && !strcmp(r.rota, "/durum")) rDurum(fd);
+    else hata(fd, 404, "Bulunamadı");
+}
+
+// ─── switch.local (mDNS) ─────────────────────────────────────────────────────
+// Mac'te http://switch.local:8080 yazınca IP aramadan bağlanılsın diye, sadece
+// "switch.local" A sorgusuna Switch'in IP'siyle cevap veren küçük bir yanıtlayıcı.
+// Sadece Mac bağlantısı açıkken çalışır.
+static int mdnsAc(void) {
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    if (s < 0) return -1;
+    int bir = 1;
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &bir, sizeof(bir));
+#ifdef SO_REUSEPORT
+    setsockopt(s, SOL_SOCKET, SO_REUSEPORT, &bir, sizeof(bir));
+#endif
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_port = htons(MDNS_PORT);
+    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(s, (struct sockaddr*)&a, sizeof(a)) < 0) { close(s); return -1; }
+#ifdef IP_ADD_MEMBERSHIP
+    struct ip_mreq m;
+    memset(&m, 0, sizeof(m));
+    m.imr_multiaddr.s_addr = inet_addr("224.0.0.251");
+    m.imr_interface.s_addr = htonl(INADDR_ANY);
+    setsockopt(s, IPPROTO_IP, IP_ADD_MEMBERSHIP, &m, sizeof(m)); // olmazsa sadece tekil sorgulara cevap verir
+#endif
+    return s;
+}
+
+// Sorgudaki adı okur ("switch" + "local" mi). Sıkıştırma işaretçisi görürse vazgeçer.
+static int mdnsAdBizimMi(const unsigned char* b, size_t n, size_t* o) {
+    static const char* parca[] = { MDNS_AD, "local" };
+    int i = 0, eslesme = 1;
+    while (*o < n) {
+        const unsigned uz = b[*o];
+        if (uz == 0) { ++*o; return eslesme && i == 2; }
+        if (uz & 0xC0) return -1;
+        if (*o + 1 + uz > n) return -1;
+        if (i >= 2 || strlen(parca[i]) != uz || strncasecmp((const char*)b + *o + 1, parca[i], uz) != 0) eslesme = 0;
+        ++i;
+        *o += 1 + uz;
+    }
+    return -1;
+}
+
+static void mdnsIsle(int s) {
+    unsigned char b[512];
+    struct sockaddr_in kim;
+    socklen_t kl = sizeof(kim);
+    const ssize_t n = recvfrom(s, b, sizeof(b), 0, (struct sockaddr*)&kim, &kl);
+    if (n < 12) return;
+    if (b[2] & 0x80) return;                         // cevap, sorgu değil
+    const unsigned soru = (unsigned)(b[4] << 8 | b[5]);
+    if (soru == 0 || soru > 16) return;
+    size_t o = 12, soruBas = 12, soruSon = 0;
+    int bulundu = 0, tekil = 0;
+    for (unsigned q = 0; q < soru; ++q) {
+        const size_t bas = o;
+        const int ad = mdnsAdBizimMi(b, (size_t)n, &o);
+        if (ad < 0 || o + 4 > (size_t)n) return;
+        const unsigned tur = (unsigned)(b[o] << 8 | b[o + 1]);
+        const unsigned sinif = (unsigned)(b[o + 2] << 8 | b[o + 3]);
+        o += 4;
+        if (ad && (tur == 1 || tur == 255) && (sinif & 0x7FFF) == 1) {
+            bulundu = 1; soruBas = bas; soruSon = o;
+            if (sinif & 0x8000) tekil = 1;
+        }
+    }
+    if (!bulundu) return;
+    const uint32_t ip = platformIp();
+    if (!ip) return;
+
+    // 5353 dışından gelen sorgu "eski tip" tekil sorgudur: kimliği ve soruyu geri koy
+    const int eskiTip = kim.sin_port != htons(MDNS_PORT);
+    unsigned char c[256];
+    size_t k = 0;
+    c[k++] = eskiTip ? b[0] : 0; c[k++] = eskiTip ? b[1] : 0;
+    c[k++] = 0x84; c[k++] = 0x00;                    // yetkili cevap
+    c[k++] = 0; c[k++] = eskiTip ? 1 : 0;            // soru sayısı
+    c[k++] = 0; c[k++] = 1;                          // cevap sayısı
+    c[k++] = 0; c[k++] = 0; c[k++] = 0; c[k++] = 0;
+    if (eskiTip) {
+        if (soruSon - soruBas > 128) return;
+        memcpy(c + k, b + soruBas, soruSon - soruBas);
+        k += soruSon - soruBas;
+    }
+    c[k++] = (unsigned char)strlen(MDNS_AD);
+    memcpy(c + k, MDNS_AD, strlen(MDNS_AD)); k += strlen(MDNS_AD);
+    c[k++] = 5; memcpy(c + k, "local", 5); k += 5; c[k++] = 0;
+    c[k++] = 0; c[k++] = 1;                          // A
+    c[k++] = eskiTip ? 0x00 : 0x80; c[k++] = 1;      // IN (+ önbelleği yenile)
+    c[k++] = 0; c[k++] = 0; c[k++] = 0; c[k++] = 120; // TTL 120 sn
+    c[k++] = 0; c[k++] = 4;
+    memcpy(c + k, &ip, 4); k += 4;                   // ağ bayt sırasında
+
+    struct sockaddr_in hedef = kim;
+    if (!eskiTip && !tekil) {
+        memset(&hedef, 0, sizeof(hedef));
+        hedef.sin_family = AF_INET;
+        hedef.sin_port = htons(MDNS_PORT);
+        hedef.sin_addr.s_addr = inet_addr("224.0.0.251");
+    }
+    sendto(s, c, k, 0, (struct sockaddr*)&hedef, sizeof(hedef));
+}
+
 // ─── Dinleyici ve ana döngü ──────────────────────────────────────────────────
-static int dinleyiciAc(int port) {
+static int dinleyiciAc(int port, uint32_t adres) {
     int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) return -1;
     int bir = 1;
@@ -709,7 +861,7 @@ static int dinleyiciAc(int port) {
     memset(&a, 0, sizeof(a));
     a.sin_family = AF_INET;
     a.sin_port = htons((uint16_t)port);
-    a.sin_addr.s_addr = htonl(INADDR_ANY);
+    a.sin_addr.s_addr = htonl(adres);
     if (bind(s, (struct sockaddr*)&a, sizeof(a)) != 0 || listen(s, 8) != 0) {
         close(s);
         return -1;
@@ -722,12 +874,30 @@ static time_t ayarZamani(void) {
     return stat(KMAG_AYAR, &st) == 0 ? st.st_mtime : 0;
 }
 
+typedef struct { int fd; int yerel; uint64_t zaman; } Bekleyen;
+static Bekleyen g_bek[BEKLEYEN_MAKS];
+static int g_bekN = 0;
+
+static void bekleyenSil(int i) {
+    memmove(&g_bek[i], &g_bek[i + 1], (size_t)(g_bekN - i - 1) * sizeof(Bekleyen));
+    --g_bekN;
+}
+
+// Tarayıcılar sayfayı hızlandırmak için boş bağlantılar açar ve hiç istek göndermez.
+// Bunları kabul edip bekleme listesine koyarız; sadece veri gelen bağlantıya hizmet
+// ederiz. Böylece boş bir bağlantı sunucuyu 15 sn kilitlemez.
+static void bekleyenEkle(int fd, int yerel, uint64_t simdi) {
+    if (g_bekN == BEKLEYEN_MAKS) { close(g_bek[0].fd); bekleyenSil(0); }
+    g_bek[g_bekN++] = (Bekleyen){ .fd = fd, .yerel = yerel, .zaman = simdi };
+}
+
 void sunucuDongusu(volatile bool* dur) {
-    int dinleyici = -1;
+    int dinleyici = -1, yerel = -1, mdns = -1;
     kmagAyarOku(&g_ayar);
-    tokenYenile();
+    tokenHazirla();
     time_t sonZaman = ayarZamani();
     uint64_t sonKontrol = platformMs(), sonZorla = sonKontrol;
+    uint64_t uzakDeneme = 0, yerelDeneme = 0, mdnsDeneme = 0;
 
     while (!dur || !*dur) {
         const uint64_t simdi = platformMs();
@@ -746,42 +916,102 @@ void sunucuDongusu(volatile bool* dur) {
             }
         }
 
-        if (!g_ayar.acik || strlen(g_ayar.pin) != 6) {
+        // Yerel durum dinleyicisi: her zaman açık, açılamazsa 5 sn'de bir yeniden dener
+        if (yerel < 0 && (yerelDeneme == 0 || simdi - yerelDeneme >= 5000)) {
+            yerelDeneme = simdi;
+            yerel = dinleyiciAc(KMAG_YEREL_PORT, INADDR_LOOPBACK);
+        }
+
+        const int uzakAcik = g_ayar.acik && strlen(g_ayar.pin) == 6;
+        if (!uzakAcik) {
             if (dinleyici >= 0) { close(dinleyici); dinleyici = -1; }
-            platformUyu(1000);
-            continue;
+            if (mdns >= 0) { close(mdns); mdns = -1; }
+            for (int i = g_bekN - 1; i >= 0; --i)
+                if (!g_bek[i].yerel) { close(g_bek[i].fd); bekleyenSil(i); }
         }
 
         // Hareketsizlikte kendini kapat
-        if (g_ayar.otokapat > 0 && simdi - g_sonEtkinlik > (uint64_t)g_ayar.otokapat * 60000ULL) {
+        if (uzakAcik && g_ayar.otokapat > 0 && simdi - g_sonEtkinlik > (uint64_t)g_ayar.otokapat * 60000ULL) {
             g_ayar.acik = 0;
             kmagAyarYaz(&g_ayar);
             sonZaman = ayarZamani();
             continue;
         }
 
-        if (dinleyici < 0) {
-            dinleyici = dinleyiciAc(g_ayar.port);
-            if (dinleyici < 0) { platformUyu(2000); continue; }
-            g_sonEtkinlik = simdi;
+        if (uzakAcik && dinleyici < 0 && (uzakDeneme == 0 || simdi - uzakDeneme >= 2000)) {
+            uzakDeneme = simdi;
+            dinleyici = dinleyiciAc(g_ayar.port, INADDR_ANY);
+            if (dinleyici >= 0) g_sonEtkinlik = simdi;
+        }
+        if (uzakAcik && mdns < 0 && (mdnsDeneme == 0 || simdi - mdnsDeneme >= 10000)) {
+            mdnsDeneme = simdi;
+            mdns = mdnsAc();
         }
 
-        struct pollfd p = { .fd = dinleyici, .events = POLLIN, .revents = 0 };
-        const int r = poll(&p, 1, 1000);
-        if (r < 0 && errno != EINTR) { close(dinleyici); dinleyici = -1; platformUyu(1000); continue; }
-        if (r <= 0) continue;
-        if (p.revents & (POLLERR | POLLHUP | POLLNVAL)) {
-            // Uykudan uyanınca soket bozulabilir: yeniden aç
-            close(dinleyici); dinleyici = -1; platformUyu(1000); continue;
+        // Çok bekleyen boş bağlantıları kapat
+        for (int i = g_bekN - 1; i >= 0; --i)
+            if (simdi - g_bek[i].zaman > BEKLEYEN_SURE) { close(g_bek[i].fd); bekleyenSil(i); }
+
+        enum { T_UZAK, T_YEREL, T_MDNS, T_BEK };
+        struct pollfd p[3 + BEKLEYEN_MAKS];
+        int tur[3 + BEKLEYEN_MAKS], bekFd[3 + BEKLEYEN_MAKS];
+        int n = 0;
+        if (dinleyici >= 0) { p[n] = (struct pollfd){ .fd = dinleyici, .events = POLLIN }; tur[n++] = T_UZAK; }
+        if (yerel >= 0)     { p[n] = (struct pollfd){ .fd = yerel,     .events = POLLIN }; tur[n++] = T_YEREL; }
+        if (mdns >= 0)      { p[n] = (struct pollfd){ .fd = mdns,      .events = POLLIN }; tur[n++] = T_MDNS; }
+        for (int i = 0; i < g_bekN; ++i) {
+            p[n] = (struct pollfd){ .fd = g_bek[i].fd, .events = POLLIN };
+            bekFd[n] = g_bek[i].fd; tur[n++] = T_BEK;
         }
-        int c = accept(dinleyici, NULL, NULL);
-        if (c < 0) {
-            if (errno != EINTR && errno != EAGAIN) { close(dinleyici); dinleyici = -1; platformUyu(1000); }
+        if (n == 0) { platformUyu(1000); continue; }
+
+        const int r = poll(p, n, 1000);
+        if (r < 0) {
+            if (errno != EINTR) {
+                if (dinleyici >= 0) { close(dinleyici); dinleyici = -1; }
+                if (yerel >= 0) { close(yerel); yerel = -1; }
+                if (mdns >= 0) { close(mdns); mdns = -1; }
+                platformUyu(1000);
+            }
             continue;
         }
-        baglantiIsle(c);
-        shutdown(c, SHUT_WR);
-        close(c);
+        if (r == 0) continue;
+
+        for (int i = 0; i < n; ++i) {
+            if (!p[i].revents) continue;
+            const int hataVar = (p[i].revents & (POLLERR | POLLNVAL)) != 0;
+            if (tur[i] == T_UZAK || tur[i] == T_YEREL) {
+                int* d = tur[i] == T_UZAK ? &dinleyici : &yerel;
+                if (*d < 0) continue;
+                if (hataVar || (p[i].revents & POLLHUP)) { close(*d); *d = -1; continue; } // uykudan sonra yeniden açılır
+                const int c = accept(*d, NULL, NULL);
+                if (c < 0) {
+                    if (errno != EINTR && errno != EAGAIN) { close(*d); *d = -1; }
+                    continue;
+                }
+                bekleyenEkle(c, tur[i] == T_YEREL, simdi);
+            } else if (tur[i] == T_MDNS) {
+                if (mdns < 0) continue;
+                if (hataVar) { close(mdns); mdns = -1; continue; }
+                mdnsIsle(mdns);
+            } else {
+                int j = 0;
+                while (j < g_bekN && g_bek[j].fd != bekFd[i]) ++j;
+                if (j == g_bekN) continue;                 // bu turda kapatıldı
+                const Bekleyen b = g_bek[j];
+                bekleyenSil(j);
+                if (!hataVar && (p[i].revents & POLLIN)) {
+                    if (b.yerel) yerelIsle(b.fd);
+                    else baglantiIsle(b.fd);
+                    shutdown(b.fd, SHUT_WR);
+                }
+                close(b.fd);
+            }
+        }
     }
+    for (int i = 0; i < g_bekN; ++i) close(g_bek[i].fd);
+    g_bekN = 0;
     if (dinleyici >= 0) close(dinleyici);
+    if (yerel >= 0) close(yerel);
+    if (mdns >= 0) close(mdns);
 }

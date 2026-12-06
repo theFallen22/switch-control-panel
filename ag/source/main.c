@@ -48,6 +48,7 @@ void __appInit(void) {
     psmInitialize();
     tsInitialize();
     pmdmntInitialize();
+    nifmInitialize(NifmServiceType_User); // switch.local için IP adresi
     pwmFanAc(0x3D000001u);
     g_hazir = fs && ag;
     // sm açık kalır: sys-clk ve pwm'e sonradan bağlanabilmek için
@@ -55,6 +56,7 @@ void __appInit(void) {
 
 void __appExit(void) {
     pwmFanKapat();
+    nifmExit();
     pmdmntExit();
     tsExit();
     psmExit();

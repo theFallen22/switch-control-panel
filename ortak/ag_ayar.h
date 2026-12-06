@@ -17,9 +17,11 @@ extern "C" {
 #define KMAG_TID        0x00FF00004B4D4147ULL
 #define KMAG_TID_STR    "00FF00004B4D4147"
 #define KMAG_AYAR       KM_KOK "/config/kontrol-merkezi/ag.ini"
+#define KMAG_OTURUM     KM_KOK "/config/kontrol-merkezi/oturum.txt"  // km-ag: kalıcı oturum anahtarı
 #define KMAG_MODUL      KM_KOK "/atmosphere/contents/" KMAG_TID_STR "/exefs.nsp"
 #define KMAG_BOOT_FLAG  KM_KOK "/atmosphere/contents/" KMAG_TID_STR "/flags/boot2.flag"
 #define KMAG_VARSAYILAN_PORT 8080
+#define KMAG_YEREL_PORT      8081   // 127.0.0.1: sLaunch widget'ı için salt okunur durum
 
 typedef struct {
     int  acik;        // 1 = sunucu dinliyor
@@ -47,7 +49,7 @@ static inline void kmagAyarOku(KmAgAyar* a) {
         char* deger = eq + 1;
         deger[strcspn(deger, "\r\n")] = '\0';
         if (!strcmp(satir, "acik")) a->acik = atoi(deger) != 0;
-        else if (!strcmp(satir, "port")) { int p = atoi(deger); if (p >= 1024 && p <= 65535) a->port = p; }
+        else if (!strcmp(satir, "port")) { int p = atoi(deger); if (p >= 1024 && p <= 65535 && p != KMAG_YEREL_PORT) a->port = p; }
         else if (!strcmp(satir, "otokapat")) { int d = atoi(deger); if (d >= 0 && d <= 600) a->otokapat = d; }
         else if (!strcmp(satir, "pin")) {
             size_t n = strlen(deger), ok = (n == 6);

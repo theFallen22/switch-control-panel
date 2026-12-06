@@ -69,8 +69,10 @@ Switch'te fanı normalde sistemin termal servisi yönetir. Fan modülü bunun ye
 Mac'e hiçbir şey kurmadan, Safari'den Switch'e bağlanırsın.
 
 1. Switch'te Kontrol Merkezi → **Mac bağlantısı** → "Kablosuz erişim"i aç.
-2. Ekranda bir adres (ör. `http://192.168.1.34:8080`) ve 6 haneli bir PIN görünür.
-3. Mac'te Safari'ye adresi yaz, PIN'i gir.
+2. Ekranda `http://switch.local:8080` adresi, altında yedek olarak IP adresi (ör. `http://192.168.1.34:8080`) ve 6 haneli bir PIN görünür.
+3. Mac'te Safari'ye `switch.local:8080` yaz, PIN'i gir. Mac seni **30 gün hatırlar**: Switch'i kapatıp açsan da tekrar PIN sormaz. İstersen sayfayı Safari'de yer imlerine ekle.
+
+`switch.local` adresi IP değişse de hep aynı kalır. Bazı ağlar (okul/iş Wi-Fi'ları) bu tür adresleri engeller; o zaman ekrandaki IP adresini kullan.
 
 Mac'te açılan sayfada:
 - **Durum:** açık oyun, batarya, SoC sıcaklığı, fan, CPU/GPU/bellek frekansı ve RAM yükü (2 saniyede bir yenilenir).
@@ -79,7 +81,8 @@ Mac'te açılan sayfada:
 
 **Güvenlik:**
 - Erişim varsayılan olarak **kapalı**. Kapalıyken modül çalışmaz ve ağda hiçbir şey dinlemez.
-- Her bağlantı PIN ister. 5 yanlış denemede 1 dakika kilitlenir. "Yeni PIN oluştur" açık oturumları hemen düşürür.
+- Yeni bir cihaz PIN ister ve 30 gün hatırlanır. 5 yanlış denemede 1 dakika kilitlenir. "Yeni PIN oluştur" ya da sayfadaki **Çıkış** hatırlanan bütün cihazların oturumunu hemen düşürür.
+- `switch.local` yanıtlayıcısı da sadece erişim açıkken çalışır.
 - Varsayılan olarak 30 dakika hareketsiz kalırsa kendiliğinden kapanır (15 / 30 / 60 dk / kapanmaz).
 - `/Nintendo`, `/bootloader`, `emuMMC` ve Atmosphère'in çekirdek dosyalarına **yazılamaz** ve silinemez. Albümden silmek serbest. Atmosphère'de sadece `contents`, `config`, `exefs_patches`, `kip_patches`, `hosts` klasörlerine yazılabilir (mod yüklemek için).
 - `..` gibi yollarla SD kartın dışına çıkılamaz. SD'deki dosyalar tarayıcıda asla kod olarak çalıştırılmaz.
@@ -87,6 +90,13 @@ Mac'te açılan sayfada:
 - Sadece aynı Wi-Fi'daki cihazlar erişebilir; internete açılmaz. Konsol uyurken bağlantı kopar.
 
 **Test:** Sunucu bilgisayarda gerçekten çalıştırılıp test edildi. curl ile 35'ten fazla senaryo denendi: giriş, kilit, PIN değişimi, `..` ve `%2e%2e` ile kaçış, null bayt, korumalı klasörler, büyük harf hilesi, 3 MB yükleme ve indirmede birebir bütünlük, üzerine yazma, otomatik kapanma. Bunun üstüne arayüz gerçek bir tarayıcıda baştan sona kullanıldı. Bellek hatası denetleyicisi (AddressSanitizer) sıfır hata buldu.
+
+### sLaunch widget'ı
+Mac bağlantısı modülü, sLaunch ana menüsündeki **Kontrol Merkezi widget'ı** için Switch'in kendi içinde salt okunur bir durum adresi açar: `http://127.0.0.1:8081/durum`.
+- Sadece Switch'in kendisinden erişilir; ağdaki başka cihazlar bu porta bağlanamaz.
+- PIN istemez çünkü yalnızca durum bilgisini verir (batarya, sıcaklıklar, fan, frekanslar, RAM, açık oyun). Dosya listeleme, indirme, yükleme, silme gibi işlemler yine sadece PIN'li 8080 portundan yapılır.
+- "Kablosuz erişim" kapalıyken de çalışır. Widget'ın çalışması için Mac bağlantısı ekranında **Açılışta başlat**'ı açman yeterli.
+- 8081 portu bu iş için ayrıldığından Mac bağlantısının portu 8081 yapılamaz.
 
 ### Isı uyarısı
 Panel açıkken SoC sıcaklığı eşiği (varsayılan 70°C) geçerse dakikada en fazla bir kez uyarı verir. Panel kapalıyken uyarı için arka plan modülü gerekiyor (sonraki aşama).
