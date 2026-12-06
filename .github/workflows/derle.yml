@@ -26,6 +26,9 @@ jobs:
       - name: Mac bağlantı modülünü derle
         run: make -C ag
 
+      - name: Şafak Nöbeti açıcısını derle
+        run: make -C tarayici-oyun
+
       - name: SD paketini hazırla
         run: bash paketle.sh
 
@@ -35,4 +38,11 @@ jobs:
           name: kontrol-merkezi
           path: out/
           include-hidden-files: true
+          if-no-files-found: error
+
+      - name: Şafak Nöbeti açıcısını yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: safak-nobeti
+          path: tarayici-oyun/safak-nobeti.nro
           if-no-files-found: error
