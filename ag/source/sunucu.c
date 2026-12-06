@@ -28,6 +28,7 @@
 #include <unistd.h>
 
 #include "ag_ayar.h"
+#include "kalkan.h"
 #include "arayuz_html.h"
 #include "platform.h"
 #include "sunucu.h"
@@ -58,6 +59,9 @@ static KmAgAyar g_ayar;
 static int      g_yanlis = 0;
 static uint64_t g_kilitBitis = 0;
 static uint64_t g_sonEtkinlik = 0;
+static int      g_sarjDurdu = 0;     // şarj sınırı: şarjı biz durdurduk
+
+static void kalanSureler(const KmDurum* d, int* kalan, int* dolum);
 
 typedef struct {
     char yontem[8];
@@ -144,23 +148,28 @@ static const char* durumMetni(int kod) {
         case 413: return "Payload Too Large";
         case 429: return "Too Many Requests";
         case 431: return "Request Header Fields Too Large";
+        case 503: return "Service Unavailable";
         default:  return "Internal Server Error";
     }
 }
 
+// uz < 0: boyut bilinmiyor (akış); bağlantı kapanınca yanıt biter.
+// ek kendi Cache-Control'ünü verirse varsayılan "no-store" eklenmez.
 static int yanitBasligi(int fd, int kod, const char* tur, long long uz, const char* ek) {
-    char b[1024];
+    char b[1024], boy[48] = "";
+    if (uz >= 0) snprintf(boy, sizeof(boy), "Content-Length: %lld\r\n", uz);
+    const int onbellekVar = ek && strstr(ek, "Cache-Control:") != NULL;
     int n = snprintf(b, sizeof(b),
         "HTTP/1.1 %d %s\r\n"
         "Content-Type: %s\r\n"
-        "Content-Length: %lld\r\n"
+        "%s"
         "Connection: close\r\n"
-        "Cache-Control: no-store\r\n"
+        "%s"
         "X-Content-Type-Options: nosniff\r\n"
         "Referrer-Policy: no-referrer\r\n"
         "%s"
         "\r\n",
-        kod, durumMetni(kod), tur, uz, ek ? ek : "");
+        kod, durumMetni(kod), tur, boy, onbellekVar ? "" : "Cache-Control: no-store\r\n", ek ? ek : "");
     if (n <= 0 || n >= (int)sizeof(b)) return -1;
     return tamGonder(fd, b, (size_t)n);
 }
@@ -464,6 +473,12 @@ static int rDurum(int fd) {
     sayiVeyaNull(&y, "mem", d.saatOk, d.mem, 0);
     sayiVeyaNull(&y, "ram", d.saatOk, d.ram / 10.0, 0);
     sayiVeyaNull(&y, "guc", d.saatOk, d.guc, 1);
+    int kalan, dolum;
+    kalanSureler(&d, &kalan, &dolum);
+    if (kalan >= 0) yYaz(&y, "\"kalan_dk\":%d,", kalan); else yYaz(&y, "\"kalan_dk\":null,");
+    if (dolum >= 0) yYaz(&y, "\"dolum_dk\":%d,", dolum); else yYaz(&y, "\"dolum_dk\":null,");
+    if (d.pilSaglik > 0) yYaz(&y, "\"saglik\":%d,", d.pilSaglik);
+    yYaz(&y, "\"sarj_sinir\":%d,\"sarj_durdu\":%s,", g_ayar.sarjSinir, g_sarjDurdu ? "true" : "false");
     yYaz(&y, "\"tid\":\"%016llX\",\"oyun\":", (unsigned long long)d.tid);
     yJson(&y, d.oyun);
     yYaz(&y, ",\"otokapat\":%d}", g_ayar.otokapat);
@@ -705,6 +720,555 @@ static int rSil(int fd, const Istek* r) {
     return yanit(fd, 200, "application/json", "{\"tamam\":true}", 14, NULL);
 }
 
+// ═════════════════════════════════════════════════════════════════════════════
+//  Oyunlar, kayıt yedekleme, pil, sistem, ekran, modlar
+// ═════════════════════════════════════════════════════════════════════════════
+#define OYUN_ADLARI   KMAG_DIZIN "/oyun-adlari.txt"
+#define IKON_DIZIN    KMAG_DIZIN "/ikon"
+#define MOD_DIZIN     KM_KOK "/atmosphere/contents"
+#define KAPALI_MOD    KM_KOK "/atmosphere/kapali_modlar"
+#define OYUN_MAKS     400
+#define KAYIT_MAKS    400
+#define AD_MAKS       256
+#define LITE_PIL_WH   13.6   // Switch Lite: 3570 mAh × ~3.8 V
+
+// ─── Oyun adları (SD'de önbellek: ns her seferinde sorulmasın) ──────────────
+typedef struct { uint64_t tid; char ad[96]; } AdKaydi;
+static AdKaydi g_adlar[AD_MAKS];
+static int     g_adN = -1;
+
+static void adlariYukle(void) {
+    g_adN = 0;
+    FILE* f = fopen(OYUN_ADLARI, "r");
+    if (!f) return;
+    char satir[160];
+    while (g_adN < AD_MAKS && fgets(satir, sizeof(satir), f)) {
+        satir[strcspn(satir, "\r\n")] = '\0';
+        char* eq = strchr(satir, '=');
+        if (!eq || eq - satir != 16) continue;
+        *eq = '\0';
+        g_adlar[g_adN].tid = strtoull(satir, NULL, 16);
+        snprintf(g_adlar[g_adN].ad, sizeof(g_adlar[0].ad), "%s", eq + 1);
+        if (g_adlar[g_adN].tid && g_adlar[g_adN].ad[0]) ++g_adN;
+    }
+    fclose(f);
+}
+
+static const char* oyunAdiBul(uint64_t tid) {
+    if (g_adN < 0) adlariYukle();
+    for (int i = 0; i < g_adN; ++i) if (g_adlar[i].tid == tid) return g_adlar[i].ad;
+    char ad[96];
+    if (!platformOyunAdi(tid, ad, sizeof(ad)) || !ad[0]) return NULL;
+    for (char* p = ad; *p; ++p) if (*p == '\n' || *p == '\r' || *p == '=') *p = ' ';
+    mkdir(KMAG_DIZIN, 0777);
+    FILE* f = fopen(OYUN_ADLARI, "a");
+    if (f) { fprintf(f, "%016llX=%s\n", (unsigned long long)tid, ad); fclose(f); }
+    if (g_adN < AD_MAKS) {
+        g_adlar[g_adN].tid = tid;
+        snprintf(g_adlar[g_adN].ad, sizeof(g_adlar[0].ad), "%s", ad);
+        return g_adlar[g_adN++].ad;
+    }
+    static char son[96];
+    snprintf(son, sizeof(son), "%s", ad);
+    return son;
+}
+
+static int tidOku(const Istek* r, const char* anahtar, uint64_t* tid) {
+    char t[24];
+    if (!sorguDeger(r->sorgu, anahtar, t, sizeof(t)) || strlen(t) != 16) return 0;
+    for (int i = 0; i < 16; ++i) if (!isxdigit((unsigned char)t[i])) return 0;
+    *tid = strtoull(t, NULL, 16);
+    return *tid != 0;
+}
+
+// ─── /api/oyunlar ────────────────────────────────────────────────────────────
+static int oyunSirala(const void* a, const void* b) {
+    const KmOyun* x = a; const KmOyun* y = b;
+    if (x->son != y->son) return x->son < y->son ? 1 : -1;   // en son oynanan üstte
+    return x->dakika < y->dakika ? 1 : (x->dakika > y->dakika ? -1 : 0);
+}
+
+static int rOyunlar(int fd) {
+    KmOyun* v = malloc(OYUN_MAKS * sizeof(KmOyun));
+    if (!v) return hata(fd, 500, "Bellek yetersiz");
+    const int n = platformOyunlar(v, OYUN_MAKS);
+    if (n > 1) qsort(v, (size_t)n, sizeof(KmOyun), oyunSirala);
+    Yazi y = {0};
+    yEkle(&y, "{\"oyunlar\":[", 12);
+    for (int i = 0; i < n; ++i) {
+        const char* ad = oyunAdiBul(v[i].tid);
+        if (i) yEkle(&y, ",", 1);
+        yYaz(&y, "{\"tid\":\"%016llX\",\"ad\":", (unsigned long long)v[i].tid);
+        yJson(&y, ad ? ad : "");
+        yYaz(&y, ",\"dakika\":%llu,\"acilis\":%u,\"ilk\":%lld,\"son\":%lld}",
+             (unsigned long long)v[i].dakika, v[i].acilis, (long long)v[i].ilk, (long long)v[i].son);
+    }
+    yEkle(&y, "]}", 2);
+    free(v);
+    return jsonYanit(fd, 200, &y);
+}
+
+// ─── /api/ikon?tid= ──────────────────────────────────────────────────────────
+static int rIkon(int fd, const Istek* r) {
+    uint64_t tid;
+    if (!tidOku(r, "tid", &tid)) return hata(fd, 400, "tid eksik");
+    char yol[160];
+    snprintf(yol, sizeof(yol), "%s/%016llX.jpg", IKON_DIZIN, (unsigned long long)tid);
+    static const char* onbellek = "Cache-Control: private, max-age=604800\r\n";
+    FILE* f = fopen(yol, "rb");
+    if (!f) {
+        unsigned char* jpeg = NULL;
+        size_t boyut = 0;
+        if (!platformOyunIkon(tid, &jpeg, &boyut) || !jpeg || !boyut) { free(jpeg); return hata(fd, 404, "İkon yok"); }
+        mkdir(KMAG_DIZIN, 0777);
+        mkdir(IKON_DIZIN, 0777);
+        FILE* w = fopen(yol, "wb");
+        if (w) { fwrite(jpeg, 1, boyut, w); fclose(w); }
+        const int sonuc = yanit(fd, 200, "image/jpeg", (const char*)jpeg, boyut, onbellek);
+        free(jpeg);
+        return sonuc;
+    }
+    fseek(f, 0, SEEK_END);
+    const long boyut = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    int sonuc = yanitBasligi(fd, 200, "image/jpeg", boyut, onbellek);
+    size_t n;
+    while (sonuc == 0 && (n = fread(g_tampon, 1, sizeof(g_tampon), f)) > 0) sonuc = tamGonder(fd, g_tampon, n);
+    fclose(f);
+    return sonuc;
+}
+
+// ─── /api/kayitlar ───────────────────────────────────────────────────────────
+static int rKayitlar(int fd) {
+    KmKayit* v = malloc(KAYIT_MAKS * sizeof(KmKayit));
+    if (!v) return hata(fd, 500, "Bellek yetersiz");
+    const int n = platformKayitlar(v, KAYIT_MAKS);
+    Yazi y = {0};
+    yEkle(&y, "{\"kayitlar\":[", 13);
+    for (int i = 0; i < n; ++i) {
+        if (i) yEkle(&y, ",", 1);
+        yYaz(&y, "{\"tid\":\"%016llX\",\"uid\":\"%016llX%016llX\",\"kullanici\":", (unsigned long long)v[i].tid,
+             (unsigned long long)v[i].uid[0], (unsigned long long)v[i].uid[1]);
+        yJson(&y, v[i].kullanici);
+        yYaz(&y, ",\"boyut\":%lld}", (long long)v[i].boyut);
+    }
+    yEkle(&y, "]}", 2);
+    free(v);
+    return jsonYanit(fd, 200, &y);
+}
+
+// ─── Zip (sıkıştırmasız) ─────────────────────────────────────────────────────
+// İki geçiş: önce bütün dosyaların boyutu ve CRC'si hesaplanır, sonra zip tek
+// parça halinde gönderilir. Böylece her zip programı açar ve tarayıcı indirme
+// ilerlemesini gösterir. Kayıtlar küçük: zip64 gerekmez (4 GB sınırı).
+static uint32_t g_crcTablo[256];
+
+static void crcHazirla(void) {
+    if (g_crcTablo[1]) return;
+    for (uint32_t i = 0; i < 256; ++i) {
+        uint32_t c = i;
+        for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        g_crcTablo[i] = c;
+    }
+}
+
+static uint32_t crcEkle(uint32_t crc, const unsigned char* p, size_t n) {
+    crc = ~crc;
+    while (n--) crc = g_crcTablo[(crc ^ *p++) & 0xFF] ^ (crc >> 8);
+    return ~crc;
+}
+
+typedef struct { char* ad; uint32_t crc, boyut, konum; int klasor; } ZipOge;
+typedef struct {
+    int fd; int hata;
+    const char* kok;
+    uint64_t toplam;
+    uint32_t konum;
+    uint16_t saat, tarih;
+    ZipOge* v; size_t n, kap;
+} Zip;
+
+static void le16(unsigned char* p, uint16_t v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); }
+static void le32(unsigned char* p, uint32_t v) { le16(p, (uint16_t)v); le16(p + 2, (uint16_t)(v >> 16)); }
+
+static void zipYaz(Zip* z, const void* veri, size_t n) {
+    if (z->hata) return;
+    if (tamGonder(z->fd, veri, n) < 0) { z->hata = 1; return; }
+    z->konum += (uint32_t)n;
+}
+
+static ZipOge* zipOgeEkle(Zip* z, const char* ad, int klasor) {
+    if (z->n >= 60000) { z->hata = 1; return NULL; }
+    if (z->n == z->kap) {
+        size_t yeni = z->kap ? z->kap * 2 : 64;
+        ZipOge* t = realloc(z->v, yeni * sizeof(ZipOge));
+        if (!t) { z->hata = 1; return NULL; }
+        z->v = t; z->kap = yeni;
+    }
+    ZipOge* o = &z->v[z->n];
+    o->ad = strdup(ad);
+    if (!o->ad) { z->hata = 1; return NULL; }
+    o->crc = 0; o->boyut = 0; o->konum = 0; o->klasor = klasor;
+    ++z->n;
+    return o;
+}
+
+// 1. geçiş: dosyaları gez, boyut ve CRC hesapla
+static void zipTopla(Zip* z, const char* goreli, int derinlik) {
+    if (derinlik > 16 || z->hata) return;
+    char tam[YOL_MAKS * 2];
+    snprintf(tam, sizeof(tam), "%s%s", z->kok, goreli);
+    DIR* d = opendir(tam);
+    if (!d) return;
+    struct dirent* e;
+    while (!z->hata && (e = readdir(d)) != NULL) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char cocuk[YOL_MAKS];
+        if ((size_t)snprintf(cocuk, sizeof(cocuk), "%s%s", goreli, e->d_name) >= sizeof(cocuk) - 2) continue;
+        char cocukTam[YOL_MAKS * 2];
+        snprintf(cocukTam, sizeof(cocukTam), "%s%s", z->kok, cocuk);
+        struct stat st;
+        const int klasor = stat(cocukTam, &st) == 0 ? S_ISDIR(st.st_mode) : (e->d_type == DT_DIR);
+        if (klasor) {
+            strcat(cocuk, "/");
+            if (!zipOgeEkle(z, cocuk, 1)) break;
+            z->toplam += 30 + 46 + 2 * strlen(cocuk);
+            zipTopla(z, cocuk, derinlik + 1);
+            continue;
+        }
+        FILE* f = fopen(cocukTam, "rb");
+        if (!f) continue;
+        ZipOge* o = zipOgeEkle(z, cocuk, 0);
+        if (!o) { fclose(f); break; }
+        size_t n;
+        uint64_t boyut = 0;
+        while ((n = fread(g_tampon, 1, sizeof(g_tampon), f)) > 0) {
+            o->crc = crcEkle(o->crc, (const unsigned char*)g_tampon, n);
+            boyut += n;
+        }
+        fclose(f);
+        if (boyut > 0xF0000000ULL) { z->hata = 1; break; }
+        o->boyut = (uint32_t)boyut;
+        z->toplam += 30 + 46 + 2 * strlen(cocuk) + boyut;
+    }
+    closedir(d);
+}
+
+// 2. geçiş: yerel başlık + veri, sonra merkez dizin
+static void zipGonder(Zip* z) {
+    unsigned char b[46];
+    for (size_t i = 0; i < z->n && !z->hata; ++i) {
+        ZipOge* o = &z->v[i];
+        o->konum = z->konum;
+        const uint16_t adUz = (uint16_t)strlen(o->ad);
+        le32(b, 0x04034b50); le16(b + 4, 20); le16(b + 6, 0x0800); // UTF-8 adlar
+        le16(b + 8, 0); le16(b + 10, z->saat); le16(b + 12, z->tarih);
+        le32(b + 14, o->crc); le32(b + 18, o->boyut); le32(b + 22, o->boyut);
+        le16(b + 26, adUz); le16(b + 28, 0);
+        zipYaz(z, b, 30);
+        zipYaz(z, o->ad, adUz);
+        if (o->klasor) continue;
+        char tam[YOL_MAKS * 2];
+        snprintf(tam, sizeof(tam), "%s%s", z->kok, o->ad);
+        FILE* f = fopen(tam, "rb");
+        uint32_t kalan = o->boyut;
+        while (f && kalan > 0 && !z->hata) {
+            const size_t n = fread(g_tampon, 1, kalan < sizeof(g_tampon) ? kalan : sizeof(g_tampon), f);
+            if (n == 0) break;
+            zipYaz(z, g_tampon, n);
+            kalan -= (uint32_t)n;
+        }
+        if (f) fclose(f);
+        if (kalan) z->hata = 1; // dosya iki geçiş arasında değişti: boyut tutmaz, bağlantıyı kes
+    }
+    const uint32_t mdBas = z->konum;
+    for (size_t i = 0; i < z->n && !z->hata; ++i) {
+        const ZipOge* o = &z->v[i];
+        const uint16_t adUz = (uint16_t)strlen(o->ad);
+        le32(b, 0x02014b50); le16(b + 4, 20); le16(b + 6, 20);
+        le16(b + 8, 0x0800); le16(b + 10, 0);
+        le16(b + 12, z->saat); le16(b + 14, z->tarih);
+        le32(b + 16, o->crc); le32(b + 20, o->boyut); le32(b + 24, o->boyut);
+        le16(b + 28, adUz); le16(b + 30, 0); le16(b + 32, 0); le16(b + 34, 0); le16(b + 36, 0);
+        le32(b + 38, o->klasor ? 0x10 : 0); le32(b + 42, o->konum);
+        zipYaz(z, b, 46);
+        zipYaz(z, o->ad, adUz);
+    }
+    le32(b, 0x06054b50); le16(b + 4, 0); le16(b + 6, 0);
+    le16(b + 8, (uint16_t)z->n); le16(b + 10, (uint16_t)z->n);
+    le32(b + 12, z->konum - mdBas); le32(b + 16, mdBas); le16(b + 20, 0);
+    zipYaz(z, b, 22);
+}
+
+static void zipTemizle(Zip* z) {
+    for (size_t i = 0; i < z->n; ++i) free(z->v[i].ad);
+    free(z->v);
+    z->v = NULL; z->n = z->kap = 0;
+}
+
+static void dosyaAdinaUygun(const char* s, char* out, size_t maks) {
+    size_t o = 0;
+    for (const unsigned char* p = (const unsigned char*)s; *p && o + 1 < maks; ++p)
+        out[o++] = (*p < 0x20 || strchr("/\\:*?\"<>|", *p)) ? '_' : (char)*p;
+    out[o] = '\0';
+}
+
+// ─── /api/kayit?tid=&uid= : kaydı zip olarak indir (salt okunur) ────────────
+static int rKayit(int fd, const Istek* r) {
+    uint64_t tid, uid[2];
+    char t[40];
+    if (!tidOku(r, "tid", &tid)) return hata(fd, 400, "tid eksik");
+    if (!sorguDeger(r->sorgu, "uid", t, sizeof(t)) || strlen(t) != 32) return hata(fd, 400, "uid eksik");
+    for (int i = 0; i < 32; ++i) if (!isxdigit((unsigned char)t[i])) return hata(fd, 400, "uid geçersiz");
+    char yarim[17];
+    memcpy(yarim, t, 16); yarim[16] = '\0'; uid[0] = strtoull(yarim, NULL, 16);
+    memcpy(yarim, t + 16, 16); uid[1] = strtoull(yarim, NULL, 16);
+
+    // Kullanıcı adını dosya adı için bul
+    char kullanici[40] = "";
+    KmKayit* v = malloc(KAYIT_MAKS * sizeof(KmKayit));
+    if (v) {
+        const int n = platformKayitlar(v, KAYIT_MAKS);
+        for (int i = 0; i < n; ++i)
+            if (v[i].tid == tid && v[i].uid[0] == uid[0] && v[i].uid[1] == uid[1]) snprintf(kullanici, sizeof(kullanici), "%s", v[i].kullanici);
+        free(v);
+    }
+
+    const char* kok = platformKayitAc(tid, uid);
+    if (!kok) return hata(fd, 409, "Kayıt açılamadı. Oyun açıksa kapatıp tekrar dene.");
+
+    const char* oyun = oyunAdiBul(tid);
+    const time_t simdi = (time_t)platformZaman();
+    struct tm zt;
+    struct tm* lt = gmtime(&simdi);
+    if (lt) zt = *lt; else memset(&zt, 0, sizeof(zt));
+    char ham[200], ad[200];
+    // Tarayıcı yerel saatle bir ad önerir (Switch saat dilimini bu modülden okumuyoruz)
+    if (!sorguDeger(r->sorgu, "ad", ham, sizeof(ham) - 8) || !ham[0])
+        snprintf(ham, sizeof(ham), "%s%s%s_%04d%02d%02d-%02d%02d", oyun ? oyun : "kayit",
+                 kullanici[0] ? "_" : "", kullanici, zt.tm_year + 1900, zt.tm_mon + 1, zt.tm_mday, zt.tm_hour, zt.tm_min);
+    if (strlen(ham) < 4 || strcasecmp(ham + strlen(ham) - 4, ".zip")) strcat(ham, ".zip");
+    dosyaAdinaUygun(ham, ad, sizeof(ad));
+    char ek[700];
+    dosyaAdiBasligi(ad, ek, sizeof(ek));
+
+    crcHazirla();
+    Zip z;
+    memset(&z, 0, sizeof(z));
+    z.fd = fd;
+    z.kok = kok;
+    z.toplam = 22;
+    z.saat = (uint16_t)((zt.tm_hour << 11) | (zt.tm_min << 5) | (zt.tm_sec / 2));
+    z.tarih = (uint16_t)(((zt.tm_year + 1900 - 1980) << 9) | ((zt.tm_mon + 1) << 5) | zt.tm_mday);
+    zipTopla(&z, "", 0);
+    if (z.hata || z.toplam > 0xFFFFFFFFULL) {
+        zipTemizle(&z);
+        platformKayitKapat();
+        return hata(fd, 500, "Kayıt okunamadı ya da çok büyük");
+    }
+    if (yanitBasligi(fd, 200, "application/zip", (long long)z.toplam, ek) == 0) zipGonder(&z);
+    zipTemizle(&z);
+    platformKayitKapat();
+    return z.hata ? -1 : 0;
+}
+
+// ─── Pil geçmişi (2 dakikada bir örnek, son 24 saat, bellekte) ──────────────
+#define GECMIS_ARALIK_MS 120000
+#define GECMIS_MAKS      720
+typedef struct { int64_t zaman; uint64_t tid; int16_t guc; int16_t soc; uint8_t pil, sarj; } PilOrnek;
+static PilOrnek g_gecmis[GECMIS_MAKS];
+static int g_gecmisBas = 0, g_gecmisN = 0;
+
+static void gecmisEkle(void) {
+    KmDurum d;
+    memset(&d, 0, sizeof(d));
+    platformDurum(&d);
+    if (!d.pilOk) return;
+    PilOrnek* o = &g_gecmis[(g_gecmisBas + g_gecmisN) % GECMIS_MAKS];
+    o->zaman = platformZaman();
+    o->tid = d.tid;
+    o->pil = (uint8_t)d.pil;
+    o->sarj = d.sarj ? 1 : 0;
+    o->guc = d.saatOk ? (int16_t)(d.guc * 10.0f) : 0;
+    o->soc = d.socOk ? (int16_t)(d.soc * 10.0f) : 0;
+    if (g_gecmisN < GECMIS_MAKS) ++g_gecmisN; else g_gecmisBas = (g_gecmisBas + 1) % GECMIS_MAKS;
+}
+
+static int rGecmis(int fd) {
+    Yazi y = {0};
+    yEkle(&y, "{\"ornekler\":[", 13);
+    for (int i = 0; i < g_gecmisN; ++i) {
+        const PilOrnek* o = &g_gecmis[(g_gecmisBas + i) % GECMIS_MAKS];
+        if (i) yEkle(&y, ",", 1);
+        yYaz(&y, "[%lld,%u,%u,%.1f,%.1f,\"%016llX\"]", (long long)o->zaman, o->pil, o->sarj, o->guc / 10.0, o->soc / 10.0,
+             (unsigned long long)o->tid);
+    }
+    yEkle(&y, "]}", 2);
+    return jsonYanit(fd, 200, &y);
+}
+
+// ─── Şarj sınırı ─────────────────────────────────────────────────────────────
+// Pil sınıra gelince şarjı durdurur (konsol prizden çalışmaya devam eder),
+// 5 puan düşünce yeniden başlatır. Şarj aleti çıkınca, sınır kapanınca, pil
+// %20'nin altına inince ya da modül kapanırken şarj her zaman geri açılır.
+static int g_sarjIlk = 1;
+
+static void sarjSiniriUygula(int kapaniyor) {
+    int pil = 0, takili = 0, etkin = 1;
+    if (!platformSarjDurumu(&pil, &takili, &etkin)) return;
+    const int sinir = kapaniyor ? 0 : g_ayar.sarjSinir;
+    if (!etkin) {
+        // Kapalıyken: sınır yoksa, alet çıktıysa, pil azaldıysa ya da sınırın 5 altına indiyse aç.
+        // İlk turda şarj kapalı bulunursa (önceki çalışmamızdan kalmış olabilir) bizim sayılır.
+        const int bizim = g_sarjDurdu || g_sarjIlk;
+        if (bizim && (sinir == 0 || !takili || pil < 20 || pil <= sinir - 5)) {
+            if (platformSarjAyarla(1)) g_sarjDurdu = 0;
+        } else if (bizim) {
+            g_sarjDurdu = 1;
+        }
+    } else if (sinir > 0 && takili && pil >= sinir) {
+        if (platformSarjAyarla(0)) g_sarjDurdu = 1;
+    }
+    g_sarjIlk = 0;
+}
+
+// Bekleyen bakım işleri: ana döngü her turda çağırır
+static uint64_t g_sonSarj = 0, g_sonGecmis = 0;
+static void bakim(uint64_t simdi) {
+    if (g_sonSarj == 0 || simdi - g_sonSarj >= 5000) { g_sonSarj = simdi; sarjSiniriUygula(0); }
+    if (g_sonGecmis == 0 || simdi - g_sonGecmis >= GECMIS_ARALIK_MS) { g_sonGecmis = simdi; gecmisEkle(); }
+}
+
+// Kalan süre (dk): pildeyken tüketimden, şarjdayken dolum hızından. -1 = hesaplanamıyor
+static void kalanSureler(const KmDurum* d, int* kalan, int* dolum) {
+    *kalan = *dolum = -1;
+    if (!d->pilOk || !d->saatOk) return;
+    double saglik = d->pilSaglik > 0 ? d->pilSaglik / 100.0 : 1.0;
+    if (saglik < 0.5) saglik = 0.5;
+    if (saglik > 1.0) saglik = 1.0;
+    const double wh = LITE_PIL_WH * saglik;
+    const double w = d->guc < 0 ? -d->guc : d->guc;
+    if (w < 0.3) return;
+    if (!d->sarj) {
+        *kalan = (int)(wh * d->pil / 100.0 / w * 60.0);
+    } else if (d->guc > 0) {
+        const int hedef = g_ayar.sarjSinir > 0 ? g_ayar.sarjSinir : 100;
+        if (d->pil >= hedef) { *dolum = 0; return; }
+        // Son %20'de şarj yavaşlar (sabit voltaj evresi): kaba bir pay
+        const double yavas = hedef > 80 ? (hedef - (d->pil > 80 ? d->pil : 80)) * 0.6 : 0;
+        *dolum = (int)((wh * (hedef - d->pil) / 100.0 / w * 60.0) + yavas);
+    }
+}
+
+// ─── /api/sistem: sürümler, SD, Nintendo kalkanı, şarj sınırı ───────────────
+static int rSistem(int fd) {
+    KmSistem s;
+    memset(&s, 0, sizeof(s));
+    s.emummc = -1;
+    platformSistem(&s);
+    KmKalkan k;
+    memset(&k, 0, sizeof(k));
+    k.emummc = s.emummc == 1;
+    k.internet = s.internet;
+    kalkanDegerlendir(&k);
+    int pil = 0, takili = 0, etkin = 1;
+    const int sarjOk = platformSarjDurumu(&pil, &takili, &etkin);
+
+    Yazi y = {0};
+    yEkle(&y, "{\"ams\":", 7); yJson(&y, s.ams);
+    yEkle(&y, ",\"fw\":", 6); yJson(&y, s.fw);
+    yYaz(&y, ",\"emummc\":%d,\"internet\":%s,\"sdBos\":%lld,\"sdToplam\":%lld", s.emummc, s.internet ? "true" : "false",
+         (long long)s.sdBos, (long long)s.sdToplam);
+    yYaz(&y, ",\"kalkan\":{\"seviye\":%d,\"ozet\":", k.seviye); yJson(&y, k.ozet);
+    yEkle(&y, ",\"hosts\":", 9); yJson(&y, k.hostsDosya);
+    yYaz(&y, ",\"engel\":%d,\"joker\":%s,\"dnsKapali\":%s}", k.engelSayisi, k.joker ? "true" : "false", k.dnsKapali ? "true" : "false");
+    yYaz(&y, ",\"sarjSinir\":%d,\"sarjDurdu\":%s,\"takili\":%s}", g_ayar.sarjSinir,
+         (sarjOk && !etkin) ? "true" : "false", (sarjOk && takili) ? "true" : "false");
+    return jsonYanit(fd, 200, &y);
+}
+
+// ─── /api/ekran: anlık ekran görüntüsü ───────────────────────────────────────
+static int rEkran(int fd) {
+    unsigned char* jpeg = NULL;
+    size_t boyut = 0;
+    if (!platformEkran(&jpeg, &boyut) || !jpeg) {
+        free(jpeg);
+        return hata(fd, 503, "Ekran görüntüsü alınamadı");
+    }
+    const int sonuc = yanit(fd, 200, "image/jpeg", (const char*)jpeg, boyut, NULL);
+    free(jpeg);
+    return sonuc;
+}
+
+// ─── Mod yöneticisi ──────────────────────────────────────────────────────────
+// atmosphere/contents/<TID> (açık) ↔ atmosphere/kapali_modlar/<TID> (kapalı).
+// Sadece oyun kimlikleri (0100…): sistem modüllerine dokunulmaz.
+static int oyunTidAdi(const char* ad, uint64_t* tid) {
+    if (strlen(ad) != 16) return 0;
+    for (int i = 0; i < 16; ++i) if (!isxdigit((unsigned char)ad[i])) return 0;
+    *tid = strtoull(ad, NULL, 16);
+    return (*tid >> 56) == 0x01 && *tid >= 0x0100000000010000ULL;
+}
+
+static void modlariYaz(Yazi* y, const char* dizin, int acik, int* ilk) {
+    DIR* d = opendir(dizin);
+    if (!d) return;
+    struct dirent* e;
+    while ((e = readdir(d)) != NULL) {
+        uint64_t tid;
+        if (!oyunTidAdi(e->d_name, &tid)) continue;
+        char yol[YOL_MAKS];
+        snprintf(yol, sizeof(yol), "%s/%s", dizin, e->d_name);
+        DIR* alt = opendir(yol);
+        if (!alt) continue;
+        if (!*ilk) yEkle(y, ",", 1);
+        *ilk = 0;
+        const char* ad = oyunAdiBul(tid);
+        yYaz(y, "{\"tid\":\"%016llX\",\"acik\":%s,\"ad\":", (unsigned long long)tid, acik ? "true" : "false");
+        yJson(y, ad ? ad : "");
+        yEkle(y, ",\"icerik\":[", 11);
+        struct dirent* a;
+        int k = 0;
+        while ((a = readdir(alt)) != NULL) {
+            if (a->d_name[0] == '.') continue;
+            if (k++) yEkle(y, ",", 1);
+            yJson(y, a->d_name);
+        }
+        closedir(alt);
+        yEkle(y, "]}", 2);
+    }
+    closedir(d);
+}
+
+static int rModlar(int fd) {
+    Yazi y = {0};
+    int ilk = 1;
+    yEkle(&y, "{\"modlar\":[", 11);
+    modlariYaz(&y, MOD_DIZIN, 1, &ilk);
+    modlariYaz(&y, KAPALI_MOD, 0, &ilk);
+    yEkle(&y, "]}", 2);
+    return jsonYanit(fd, 200, &y);
+}
+
+static int rMod(int fd, const Istek* r) {
+    uint64_t tid;
+    char t[4];
+    if (!tidOku(r, "tid", &tid) || (tid >> 56) != 0x01 || tid < 0x0100000000010000ULL) return hata(fd, 400, "Geçersiz oyun");
+    if (!sorguDeger(r->sorgu, "ac", t, sizeof(t))) return hata(fd, 400, "ac eksik");
+    const int ac = t[0] == '1';
+    char acikYol[160], kapaliYol[160];
+    snprintf(acikYol, sizeof(acikYol), "%s/%016llX", MOD_DIZIN, (unsigned long long)tid);
+    snprintf(kapaliYol, sizeof(kapaliYol), "%s/%016llX", KAPALI_MOD, (unsigned long long)tid);
+    const char* kaynak = ac ? kapaliYol : acikYol;
+    const char* hedef = ac ? acikYol : kapaliYol;
+    struct stat st;
+    if (stat(kaynak, &st) != 0 || !S_ISDIR(st.st_mode)) return hata(fd, 404, "Mod klasörü bulunamadı");
+    if (stat(hedef, &st) == 0) return hata(fd, 409, "Hedefte aynı oyunun klasörü zaten var");
+    mkdir(KAPALI_MOD, 0777);
+    if (rename(kaynak, hedef) != 0) return hata(fd, 500, "Taşınamadı");
+    return yanit(fd, 200, "application/json", "{\"tamam\":true}", 14, NULL);
+}
+
 static void baglantiIsle(int fd) {
     Istek r;
     const int okuma = istekOku(fd, &r);
@@ -731,6 +1295,15 @@ static void baglantiIsle(int fd) {
     else if (post && !strcmp(r.rota, "/yukle")) rYukle(fd, &r);
     else if (post && !strcmp(r.rota, "/api/klasor")) rKlasor(fd, &r);
     else if (post && !strcmp(r.rota, "/api/sil")) rSil(fd, &r);
+    else if (get && !strcmp(r.rota, "/api/oyunlar")) rOyunlar(fd);
+    else if (get && !strcmp(r.rota, "/api/ikon")) rIkon(fd, &r);
+    else if (get && !strcmp(r.rota, "/api/kayitlar")) rKayitlar(fd);
+    else if (get && !strcmp(r.rota, "/api/kayit")) rKayit(fd, &r);
+    else if (get && !strcmp(r.rota, "/api/gecmis")) rGecmis(fd);
+    else if (get && !strcmp(r.rota, "/api/sistem")) rSistem(fd);
+    else if (get && !strcmp(r.rota, "/api/ekran")) rEkran(fd);
+    else if (get && !strcmp(r.rota, "/api/modlar")) rModlar(fd);
+    else if (post && !strcmp(r.rota, "/api/mod")) rMod(fd, &r);
     else hata(fd, 404, "Bulunamadı");
 }
 
@@ -916,6 +1489,8 @@ void sunucuDongusu(volatile bool* dur) {
             }
         }
 
+        bakim(simdi);
+
         // Yerel durum dinleyicisi: her zaman açık, açılamazsa 5 sn'de bir yeniden dener
         if (yerel < 0 && (yerelDeneme == 0 || simdi - yerelDeneme >= 5000)) {
             yerelDeneme = simdi;
@@ -1011,6 +1586,7 @@ void sunucuDongusu(volatile bool* dur) {
     }
     for (int i = 0; i < g_bekN; ++i) close(g_bek[i].fd);
     g_bekN = 0;
+    sarjSiniriUygula(1); // çıkarken şarjı asla kapalı bırakma
     if (dinleyici >= 0) close(dinleyici);
     if (yerel >= 0) close(yerel);
     if (mdns >= 0) close(mdns);

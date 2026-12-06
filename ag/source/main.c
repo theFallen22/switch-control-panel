@@ -2,9 +2,10 @@
 // Ayar dosyasında "acik=1" olana kadar hiçbir porta dinlemez.
 #include <switch.h>
 #include "pwm_fan.h"
+#include "platform.h"
 #include "sunucu.h"
 
-#define INNER_HEAP_SIZE 0x100000 // 1 MB: soket tamponları (~300 KB) + liste/JSON
+#define INNER_HEAP_SIZE 0x140000 // 1.25 MB: soket tamponları (~300 KB) + liste/JSON + ekran görüntüsü (512 KB, geçici)
 
 u32 __nx_applet_type = AppletType_None;
 u32 __nx_fs_num_sessions = 1;
@@ -49,6 +50,8 @@ void __appInit(void) {
     tsInitialize();
     pmdmntInitialize();
     nifmInitialize(NifmServiceType_User); // switch.local için IP adresi
+    timeInitialize();                     // oynama zamanları, zip tarihi
+    // ns, pdm ve hesap servisleri ilk kullanımda açılır (platform_switch.c)
     pwmFanAc(0x3D000001u);
     g_hazir = fs && ag;
     // sm açık kalır: sys-clk ve pwm'e sonradan bağlanabilmek için
@@ -56,6 +59,8 @@ void __appInit(void) {
 
 void __appExit(void) {
     pwmFanKapat();
+    platformKapat();
+    timeExit();
     nifmExit();
     pmdmntExit();
     tsExit();
