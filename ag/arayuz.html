@@ -2,7 +2,15 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Switch">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f5f5f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161615" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/ikon.png">
 <title>Kontrol Merkezi</title>
 <style>
 :root{--bg:#f5f5f3;--kart:#fff;--yazi:#1d1d1b;--soluk:#6b6b66;--cizgi:#e3e2dc;--vurgu:#0f7b6c;--vurgu2:#e1f4ef;--uyari:#b4690e;--tehlike:#c0392b;--r:10px}
@@ -71,6 +79,64 @@ button:disabled{opacity:.45;cursor:default}
 .perde .arac{margin:0}
 .bildirim{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--yazi);color:var(--bg);padding:9px 16px;border-radius:8px;font-size:14px;z-index:40;max-width:90vw}
 @media (max-width:700px){.satir{grid-template-columns:24px 1fr 90px}.satir .tarih,.satir .islem{display:none}}
+.sekmeler{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.sekmeler::-webkit-scrollbar{display:none}
+.sekmeler button{white-space:nowrap;flex:none}
+header{padding-top:max(14px,env(safe-area-inset-top));padding-left:max(20px,env(safe-area-inset-left));padding-right:max(20px,env(safe-area-inset-right))}
+main{padding-bottom:max(20px,env(safe-area-inset-bottom))}
+.baslik2{font-size:15px;font-weight:600;margin:22px 0 10px}
+.kart.tam{grid-column:1/-1}
+.kart .satirlar{font-size:13px;color:var(--soluk);margin-top:6px;display:grid;gap:2px}
+.durumNokta{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px;background:var(--soluk)}
+.durumNokta.yesil{background:var(--vurgu)}.durumNokta.sari{background:var(--uyari)}.durumNokta.kirmizi{background:var(--tehlike)}
+.grafik{width:100%;height:180px;display:block}
+.grafik text{font-size:11px;fill:var(--soluk)}
+.efsane{display:flex;gap:14px;font-size:12px;color:var(--soluk);margin-top:6px;flex-wrap:wrap}
+.efsane i{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:5px;vertical-align:3px}
+table.tablo{width:100%;border-collapse:collapse;font-size:13px}
+table.tablo td,table.tablo th{padding:6px 4px;border-top:1px solid var(--cizgi);text-align:left}
+table.tablo th{color:var(--soluk);font-weight:500;border-top:0}
+table.tablo td.sag,table.tablo th.sag{text-align:right}
+.oyunlar{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.oyunKart{display:grid;grid-template-columns:72px 1fr;gap:12px;background:var(--kart);border:1px solid var(--cizgi);border-radius:var(--r);padding:12px}
+.oyunKart img{width:72px;height:72px;border-radius:10px;object-fit:cover;background:var(--cizgi);color:transparent}
+.oyunKart .ad{font-weight:600;font-size:15px;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.oyunKart .bilgi{font-size:13px;color:var(--soluk);margin-top:2px}
+.oyunKart .sure{font-size:20px;font-weight:600;margin-top:4px}
+.oyunKart .islemler{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.oyunKart .islemler .dugme,.oyunKart .islemler button{padding:4px 10px;font-size:13px}
+.cubukk{height:4px;background:var(--cizgi);border-radius:2px;margin-top:6px;overflow:hidden}
+.cubukk div{height:100%;background:var(--vurgu)}
+input.ara,select.sec{font:inherit;font-size:14px;padding:7px 10px;border-radius:8px;border:1px solid var(--cizgi);background:var(--kart);color:var(--yazi)}
+input.ara{flex:1;min-width:140px}
+.ekranKutu{background:#000;border-radius:var(--r);overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;color:#aaa;font-size:14px}
+.ekranKutu img{width:100%;height:100%;object-fit:contain;display:block}
+.cip{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;background:var(--vurgu2);color:var(--vurgu);margin:2px 4px 0 0}
+.modlar{display:grid;gap:8px}
+.mod{display:flex;align-items:center;gap:12px;background:var(--kart);border:1px solid var(--cizgi);border-radius:var(--r);padding:10px 14px}
+.mod img{width:44px;height:44px;border-radius:8px;object-fit:cover;background:var(--cizgi);color:transparent;flex:none}
+.mod .govde{flex:1;min-width:0}
+.mod .ad{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mod.kapali{opacity:.6}
+.anahtar{position:relative;width:44px;height:26px;border-radius:13px;background:var(--cizgi);border:0;padding:0;flex:none;transition:background .15s}
+.anahtar::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:left .15s}
+.anahtar.acik{background:var(--vurgu)}
+.anahtar.acik::after{left:21px}
+.duzenleyici{background:var(--kart);border-radius:12px;width:min(900px,94vw);height:min(640px,84vh);display:flex;flex-direction:column;overflow:hidden}
+.duzenleyici .ust{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--cizgi)}
+.duzenleyici .ust b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.duzenleyici textarea{flex:1;border:0;resize:none;padding:14px;font:13px/1.5 ui-monospace,Menlo,monospace;background:var(--bg);color:var(--yazi);outline:none;tab-size:4}
+@media (max-width:600px){
+  main{padding:12px 12px max(16px,env(safe-area-inset-bottom))}
+  header{padding-left:14px;padding-right:14px}
+  .izgara{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .kart{padding:12px}
+  .kart .deger{font-size:22px}
+  .kart.genis{grid-column:1/-1}
+  .oyunlar{grid-template-columns:1fr}
+  button,.dugme{padding:8px 12px}
+  .album{grid-template-columns:repeat(2,1fr)}
+}
 </style>
 </head>
 <body>
@@ -93,13 +159,48 @@ button:disabled{opacity:.45;cursor:default}
 <main class="gizli" id="uygulama">
   <nav class="sekmeler">
     <button data-sekme="durum" class="secili">Durum</button>
+    <button data-sekme="oyunlar">Oyunlar</button>
+    <button data-sekme="ekran">Ekran</button>
     <button data-sekme="dosyalar">Dosyalar</button>
     <button data-sekme="album">Albüm</button>
+    <button data-sekme="modlar">Modlar</button>
   </nav>
 
   <section id="durum">
     <div class="izgara" id="durumIzgara"></div>
+    <div class="baslik2">Sistem</div>
+    <div class="izgara" id="sistemIzgara"></div>
+    <div class="baslik2">Son saatler</div>
+    <div class="kart">
+      <svg class="grafik" id="gecmisGrafik" viewBox="0 0 600 180" preserveAspectRatio="none"></svg>
+      <div class="efsane"><span><i style="background:var(--vurgu)"></i>Pil %</span><span><i style="background:var(--uyari)"></i>SoC °C</span><span id="gecmisBilgi"></span></div>
+    </div>
+    <div class="kart" style="margin-top:12px" id="oyunEtkisi"></div>
     <p class="soluk" style="font-size:13px;margin-top:14px" id="durumNot"></p>
+  </section>
+
+  <section id="oyunlar" class="gizli">
+    <div class="arac">
+      <input class="ara" id="oyunAra" type="search" placeholder="Oyun ara">
+      <select class="sec" id="oyunSirala">
+        <option value="son">Son oynanan</option>
+        <option value="sure">En çok oynanan</option>
+        <option value="ad">Ada göre</option>
+      </select>
+    </div>
+    <p class="soluk" style="font-size:13px;margin:0 0 12px" id="oyunOzet"></p>
+    <div class="oyunlar" id="oyunListe"></div>
+    <p class="soluk" style="font-size:13px;margin-top:14px">Kayıt yedekleri salt okunur alınır, Switch'teki kayda dokunulmaz. Oyun açıkken kayıt açılmazsa oyunu kapatıp tekrar dene. Zip'i JKSV ile geri yükleyebilirsin.</p>
+  </section>
+
+  <section id="ekran" class="gizli">
+    <div class="arac">
+      <button class="ana" id="ekranAl">Ekranı yenile</button>
+      <button id="ekranCanli">Canlı: kapalı</button>
+      <button id="ekranIndir" disabled>İndir</button>
+      <span class="soluk" style="font-size:13px" id="ekranBilgi"></span>
+    </div>
+    <div class="ekranKutu" id="ekranKutu">Switch'in ekranını görmek için "Ekranı yenile"ye bas</div>
   </section>
 
   <section id="dosyalar" class="gizli">
@@ -124,6 +225,11 @@ button:disabled{opacity:.45;cursor:default}
     </div>
     <div class="album" id="albumIzgara"></div>
     <div style="text-align:center;margin-top:16px"><button id="dahaFazla" class="gizli">Daha fazla</button></div>
+  </section>
+
+  <section id="modlar" class="gizli">
+    <p class="soluk" style="font-size:13px;margin:0 0 12px">Kapattığın modlar silinmez, <code>atmosphere/kapali_modlar</code> klasörüne taşınır. Değişiklik oyunu yeniden açınca geçerli olur.</p>
+    <div class="modlar" id="modListe"></div>
   </section>
 </main>
 
@@ -183,15 +289,28 @@ $('#cikisDugme').addEventListener('click', async () => { await fetch('/api/cikis
 
 // ── Sekmeler ──
 document.querySelectorAll('.sekmeler button').forEach(b => b.addEventListener('click', () => sekmeAc(b.dataset.sekme)));
+const SEKMELER = ['durum','oyunlar','ekran','dosyalar','album','modlar'];
+let sistemZamanlayici = null;
 function sekmeAc(ad) {
   aktifSekme = ad;
   document.querySelectorAll('.sekmeler button').forEach(b => b.classList.toggle('secili', b.dataset.sekme === ad));
-  ['durum','dosyalar','album'].forEach(s => $('#' + s).classList.toggle('gizli', s !== ad));
-  clearInterval(durumZamanlayici);
-  if (ad === 'durum') { durumYenile(); durumZamanlayici = setInterval(durumYenile, 2000); }
+  SEKMELER.forEach(s => $('#' + s).classList.toggle('gizli', s !== ad));
+  clearInterval(durumZamanlayici); clearInterval(sistemZamanlayici); ekranCanliDurdur();
+  if (ad === 'durum') {
+    durumYenile(); sistemYenile(); gecmisYenile();
+    durumZamanlayici = setInterval(durumYenile, 2000);
+    sistemZamanlayici = setInterval(() => { sistemYenile(); gecmisYenile(); }, 60000);
+  }
+  if (ad === 'oyunlar') oyunlarYukle();
   if (ad === 'dosyalar') klasorAc(aktifYol);
   if (ad === 'album') albumYukle(true);
+  if (ad === 'modlar') modlarYukle();
 }
+document.addEventListener('visibilitychange', () => {
+  // Telefon kilitlenince ya da sekme gizlenince sorgulamayı durdur, dönünce devam et
+  if (document.hidden) { clearInterval(durumZamanlayici); clearInterval(sistemZamanlayici); ekranCanliDurdur(); }
+  else if (!$('#uygulama').classList.contains('gizli')) sekmeAc(aktifSekme);
+});
 
 // ── Durum ──
 function kart(etiket, deger, alt, renk, genis) {
@@ -200,6 +319,23 @@ function kart(etiket, deger, alt, renk, genis) {
   return k;
 }
 const yoksa = (v, f) => v == null ? '–' : f(v);
+function sureMetni(dk) {
+  if (dk == null) return '';
+  if (dk < 60) return dk + ' dk';
+  const sa = Math.floor(dk / 60), d = dk % 60;
+  return d ? `${sa} sa ${d} dk` : `${sa} sa`;
+}
+function pilAltMetni(d) {
+  if (d.sarj_durdu) return `Şarj sınırında bekliyor (%${d.sarj_sinir})`;
+  if (d.sarj) {
+    let m = 'Şarj oluyor';
+    if (d.dolum_dk === 0) m = 'Doldu';
+    else if (d.dolum_dk != null) m += ` · ~${sureMetni(d.dolum_dk)}`;
+    if (d.sarj_sinir) m += ` · %${d.sarj_sinir}'de durur`;
+    return m;
+  }
+  return 'Pilde' + (d.kalan_dk != null ? ` · ~${sureMetni(d.kalan_dk)} kaldı` : yoksa(d.guc, v => ` · ${v} W`));
+}
 async function durumYenile() {
   let d;
   try { d = await api('/api/durum'); } catch { return; }
@@ -210,13 +346,265 @@ async function durumYenile() {
   const izgara = $('#durumIzgara');
   izgara.replaceChildren(
     kart('Açık oyun', oyun, d.tid !== '0000000000000000' ? d.tid : '', '', true),
-    kart('Batarya', yoksa(d.pil, v => '%' + v), (d.sarj ? 'Şarj oluyor' : 'Pilde') + yoksa(d.guc, v => ' · ' + (v > 0 ? '+' : '') + v + ' W'), pilRenk),
+    kart('Batarya', yoksa(d.pil, v => '%' + v), pilAltMetni(d), pilRenk),
     kart('SoC sıcaklığı', yoksa(d.soc, v => v + '°C'), yoksa(d.pcb, v => 'PCB ' + v + '°C'), sicakRenk),
     kart('Fan', yoksa(d.fan, v => '%' + v), ''),
     kart('CPU / GPU', yoksa(d.cpu, v => v + ' / ' + d.gpu), 'MHz'),
-    kart('Bellek', yoksa(d.mem, v => v + ' MHz'), yoksa(d.ram, v => 'RAM yükü %' + v))
+    kart('Bellek', yoksa(d.mem, v => v + ' MHz'), yoksa(d.ram, v => 'RAM yükü %' + v)),
+    kart('Pil sağlığı', yoksa(d.saglik, v => '%' + v), yoksa(d.guc, v => `Anlık ${v > 0 ? '+' : ''}${v} W`), d.saglik == null ? '' : d.saglik >= 80 ? 'yesil' : 'sari')
   );
   $('#durumNot').textContent = d.otokapat > 0 ? `Bağlantı ${d.otokapat} dakika hareketsiz kalırsa kendiliğinden kapanır.` : '';
+}
+
+async function sistemYenile() {
+  let s;
+  try { s = await api('/api/sistem'); } catch { return; }
+  const k = s.kalkan, renk = ['yesil','sari','kirmizi'][k.seviye] || '';
+  const kal = el('div', 'kart genis');
+  const baslik = el('div', 'deger'); baslik.style.fontSize = '18px'; baslik.style.whiteSpace = 'normal';
+  baslik.append(el('span', 'durumNokta ' + renk), document.createTextNode(k.ozet));
+  const satirlar = el('div', 'satirlar');
+  satirlar.append(
+    el('span', '', (s.emummc === 1 ? '✓ emuMMC açık' : s.emummc === 0 ? '✗ sysMMC (gerçek sistem) açık' : '? emuMMC bilinmiyor')),
+    el('span', '', k.dnsKapali ? '✗ Atmosphère DNS yönlendirmesi kapalı (system_settings.ini)'
+      : k.hosts ? `${k.joker || k.engel >= 5 ? '✓' : '✗'} hosts/${k.hosts}: ${k.engel} Nintendo engeli${k.joker ? ' (joker dahil)' : ''}` : '✗ hosts dosyası yok'),
+    el('span', '', s.internet ? '• İnternet bağlı' : '• İnternet yok'));
+  kal.append(el('div', 'etiket', 'Nintendo kalkanı'), baslik, satirlar);
+
+  const sdOran = s.sdToplam ? 1 - s.sdBos / s.sdToplam : 0;
+  const sd = kart('SD kart', s.sdToplam ? boyutMetni(s.sdBos) + ' boş' : '–', s.sdToplam ? `${boyutMetni(s.sdToplam)} · %${Math.round(sdOran * 100)} dolu` : '', sdOran > 0.9 ? 'kirmizi' : sdOran > 0.8 ? 'sari' : '');
+  const sur = kart('Sürümler', 'AMS ' + (s.ams || '?'), 'Firmware ' + (s.fw || '?'));
+  const sarj = kart('Şarj sınırı', s.sarjSinir ? '%' + s.sarjSinir : 'Kapalı',
+    s.sarjSinir ? (s.sarjDurdu ? 'Şu an şarj durduruldu' : s.takili ? 'Şarj oluyor' : 'Şarj aleti takılı değil') : 'Overlay → Batarya → Şarj sınırı');
+  $('#sistemIzgara').replaceChildren(kal, sarj, sd, sur);
+}
+
+let oyunAdlari = null;
+async function adlariGetir() {
+  if (oyunAdlari) return oyunAdlari;
+  try { const v = await api('/api/oyunlar'); oyunAdlari = Object.fromEntries(v.oyunlar.map(o => [o.tid, o.ad])); oyunListesi = v.oyunlar; }
+  catch { oyunAdlari = {}; }
+  return oyunAdlari;
+}
+const SVG = 'http://www.w3.org/2000/svg';
+function svgEl(ad, ozellik) { const e = document.createElementNS(SVG, ad); for (const k in ozellik) e.setAttribute(k, ozellik[k]); return e; }
+async function gecmisYenile() {
+  let v;
+  try { v = await api('/api/gecmis'); } catch { return; }
+  const o = v.ornekler, svg = $('#gecmisGrafik');
+  svg.replaceChildren();
+  const G = 600, Y = 180, ust = 8, alt = 22;
+  for (const p of [0, 50, 100]) {
+    const y = ust + (Y - ust - alt) * (1 - p / 100);
+    svg.append(svgEl('line', { x1:0, x2:G, y1:y, y2:y, stroke:'var(--cizgi)', 'stroke-width':1, 'vector-effect':'non-scaling-stroke' }));
+  }
+  if (o.length < 2) {
+    $('#gecmisBilgi').textContent = 'Modül çalıştıkça her 2 dakikada bir örnek eklenir.';
+    $('#oyunEtkisi').classList.add('gizli');
+    return;
+  }
+  const t0 = o[0][0], t1 = o[o.length - 1][0], aralik = Math.max(1, t1 - t0);
+  const x = t => (t - t0) / aralik * G;
+  const yPil = p => ust + (Y - ust - alt) * (1 - p / 100);
+  const ySic = c => ust + (Y - ust - alt) * (1 - Math.min(Math.max((c - 25) / 60, 0), 1)); // 25–85 °C
+  const cizgi = (f, renk) => svg.append(svgEl('polyline', { points: o.map(r => `${x(r[0]).toFixed(1)},${f(r).toFixed(1)}`).join(' '),
+    fill:'none', stroke:renk, 'stroke-width':2, 'vector-effect':'non-scaling-stroke', 'stroke-linejoin':'round' }));
+  // Şarj olunan aralıkları hafifçe boya
+  for (let i = 1; i < o.length; i++) if (o[i][2]) svg.append(svgEl('rect', { x:x(o[i-1][0]), y:ust, width:Math.max(0.5, x(o[i][0]) - x(o[i-1][0])), height:Y - ust - alt, fill:'var(--vurgu2)' }));
+  cizgi(r => yPil(r[1]), 'var(--vurgu)');
+  cizgi(r => r[4] ? ySic(r[4]) : NaN, 'var(--uyari)');
+  const saat = t => new Date(t * 1000).toLocaleTimeString('tr-TR', { hour:'2-digit', minute:'2-digit' });
+  const yaz = (t, xx, hiza) => { const e = svgEl('text', { x:xx, y:Y - 6, 'text-anchor':hiza }); e.textContent = saat(t); svg.append(e); };
+  yaz(t0, 2, 'start'); yaz(t1, G - 2, 'end');
+  $('#gecmisBilgi').textContent = `Son ${sureMetni(Math.round(aralik / 60))} · yeşil zemin = şarjda`;
+
+  // Oyun başına ortalama tüketim ve sıcaklık (pildeyken alınan örneklerden)
+  const top = {};
+  for (const r of o) {
+    if (r[2] || r[5] === '0000000000000000') continue;
+    const t = top[r[5]] ||= { n:0, w:0, c:0 };
+    t.n++; t.w += Math.abs(r[3]); t.c += r[4];
+  }
+  const satirlar = Object.entries(top).filter(([, t]) => t.n >= 3).sort((a, b) => b[1].w / b[1].n - a[1].w / a[1].n);
+  const kutu = $('#oyunEtkisi');
+  if (!satirlar.length) { kutu.classList.add('gizli'); return; }
+  const adlar = await adlariGetir();
+  const tablo = el('table', 'tablo'), bas = el('tr');
+  bas.append(el('th', '', 'Oyun'), el('th', 'sag', 'Ort. güç'), el('th', 'sag', 'Ort. SoC'), el('th', 'sag', 'Tam pil'));
+  tablo.append(bas);
+  for (const [tid, t] of satirlar) {
+    const w = t.w / t.n, tr = el('tr');
+    tr.append(el('td', '', adlar[tid] || tid), el('td', 'sag', w.toFixed(1) + ' W'), el('td', 'sag', (t.c / t.n).toFixed(0) + '°C'),
+      el('td', 'sag', w > 0.3 ? '~' + sureMetni(Math.round(13.6 / w * 60)) : '–'));
+    tablo.append(tr);
+  }
+  kutu.replaceChildren(el('div', 'etiket', 'Hangi oyun ne kadar yoruyor (pildeyken)'), tablo);
+  kutu.classList.remove('gizli');
+}
+
+// ── Oyunlar ve kayıt yedekleri ──
+let oyunListesi = null, kayitListesi = [], kayitlarYuklendi = false;
+const iki = n => String(n).padStart(2, '0');
+function zipAdi(oyun, kullanici) {
+  const t = new Date();
+  return `${oyun}_${kullanici}_${t.getFullYear()}-${iki(t.getMonth() + 1)}-${iki(t.getDate())}_${iki(t.getHours())}${iki(t.getMinutes())}`;
+}
+async function oyunlarYukle() {
+  if (!oyunListesi || !oyunListesi.length || !kayitlarYuklendi) {
+    $('#oyunListe').replaceChildren(el('div', 'bos', 'Oyunlar yükleniyor… (ilk seferde ikonlar biraz sürebilir)'));
+    try {
+      const [o, k] = await Promise.all([api('/api/oyunlar'), api('/api/kayitlar')]);
+      oyunListesi = o.oyunlar; kayitListesi = k.kayitlar; kayitlarYuklendi = true;
+      oyunAdlari = Object.fromEntries(oyunListesi.map(x => [x.tid, x.ad]));
+    } catch (h) { $('#oyunListe').replaceChildren(el('div', 'bos', h.message)); return; }
+  }
+  oyunlariCiz();
+}
+function oyunlariCiz() {
+  const ara = $('#oyunAra').value.trim().toLocaleLowerCase('tr');
+  const sira = $('#oyunSirala').value;
+  let v = oyunListesi.filter(o => !ara || (o.ad || o.tid).toLocaleLowerCase('tr').includes(ara));
+  if (sira === 'sure') v.sort((a, b) => b.dakika - a.dakika);
+  else if (sira === 'ad') v.sort((a, b) => (a.ad || a.tid).localeCompare(b.ad || b.tid, 'tr'));
+  else v.sort((a, b) => b.son - a.son);
+  const enCok = Math.max(1, ...oyunListesi.map(o => o.dakika));
+  const toplam = oyunListesi.reduce((t, o) => t + o.dakika, 0);
+  $('#oyunOzet').textContent = `${oyunListesi.length} oyun · toplam ${sureMetni(toplam)} oynanmış`;
+  const liste = $('#oyunListe');
+  liste.replaceChildren();
+  if (!v.length) { liste.append(el('div', 'bos', 'Oyun bulunamadı')); return; }
+  for (const o of v) {
+    const k = el('div', 'oyunKart');
+    const img = el('img'); img.loading = 'lazy'; img.alt = ''; img.src = '/api/ikon?tid=' + o.tid;
+    const govde = el('div');
+    govde.append(el('div', 'ad', o.ad || o.tid), el('div', 'sure', o.dakika ? sureMetni(o.dakika) : 'Hiç oynanmamış'));
+    const bilgi = [];
+    if (o.acilis) bilgi.push(`${o.acilis} kez açıldı`);
+    if (o.son) bilgi.push('son: ' + new Date(o.son * 1000).toLocaleDateString('tr-TR', { day:'numeric', month:'short', year:'numeric' }));
+    govde.append(el('div', 'bilgi', bilgi.join(' · ')));
+    const c = el('div', 'cubukk'), dol = el('div'); dol.style.width = (100 * o.dakika / enCok) + '%'; c.append(dol); govde.append(c);
+    const islem = el('div', 'islemler');
+    const kayitlar = kayitListesi.filter(x => x.tid === o.tid);
+    for (const x of kayitlar) {
+      const a = el('a', 'dugme', '⤓ Kaydı indir' + (kayitlar.length > 1 || x.kullanici !== '?' ? ` (${x.kullanici})` : ''));
+      a.href = `/api/kayit?tid=${o.tid}&uid=${x.uid}&ad=${kodla(zipAdi(o.ad || o.tid, x.kullanici))}`;
+      a.title = 'Kaydın zip yedeği · ' + boyutMetni(x.boyut);
+      islem.append(a);
+    }
+    if (!kayitlar.length) islem.append(el('span', 'soluk', 'Kayıt yok'));
+    k.append(img, govde, islem);
+    liste.append(k);
+  }
+}
+$('#oyunAra').addEventListener('input', () => oyunListesi && oyunlariCiz());
+$('#oyunSirala').addEventListener('change', () => oyunListesi && oyunlariCiz());
+
+// ── Ekran ──
+let ekranZamanlayici = null, ekranUrl = null, ekranMesgul = false;
+async function ekranAl() {
+  if (ekranMesgul) return;
+  ekranMesgul = true;
+  $('#ekranBilgi').textContent = 'Alınıyor…';
+  try {
+    const c = await fetch('/api/ekran', { credentials:'same-origin', cache:'no-store' });
+    if (c.status === 401) { girisGoster(); return; }
+    if (!c.ok) { const v = await c.json().catch(() => ({})); throw new Error(v.hata || 'Hata ' + c.status); }
+    const blob = await c.blob();
+    if (ekranUrl) URL.revokeObjectURL(ekranUrl);
+    ekranUrl = URL.createObjectURL(blob);
+    const img = el('img'); img.src = ekranUrl; img.alt = 'Switch ekranı';
+    $('#ekranKutu').replaceChildren(img);
+    $('#ekranIndir').disabled = false;
+    $('#ekranBilgi').textContent = new Date().toLocaleTimeString('tr-TR') + ' · ' + boyutMetni(blob.size);
+  } catch (h) {
+    $('#ekranBilgi').textContent = h.message;
+    ekranCanliDurdur();
+  } finally { ekranMesgul = false; }
+}
+function ekranCanliDurdur() {
+  clearInterval(ekranZamanlayici); ekranZamanlayici = null;
+  const b = $('#ekranCanli'); if (b) b.textContent = 'Canlı: kapalı';
+}
+$('#ekranAl').onclick = ekranAl;
+$('#ekranCanli').onclick = () => {
+  if (ekranZamanlayici) { ekranCanliDurdur(); return; }
+  ekranAl(); ekranZamanlayici = setInterval(ekranAl, 2500);
+  $('#ekranCanli').textContent = 'Canlı: açık';
+};
+$('#ekranIndir').onclick = () => {
+  if (!ekranUrl) return;
+  const t = new Date(), a = el('a');
+  a.href = ekranUrl;
+  a.download = `switch_${t.getFullYear()}${iki(t.getMonth() + 1)}${iki(t.getDate())}_${iki(t.getHours())}${iki(t.getMinutes())}${iki(t.getSeconds())}.jpg`;
+  document.body.append(a); a.click(); a.remove();
+};
+
+// ── Modlar ──
+async function modlarYukle() {
+  let v;
+  try { v = await api('/api/modlar'); } catch (h) { $('#modListe').replaceChildren(el('div', 'bos', h.message)); return; }
+  const liste = $('#modListe');
+  liste.replaceChildren();
+  if (!v.modlar.length) { liste.append(el('div', 'bos', 'atmosphere/contents içinde oyun modu yok')); return; }
+  v.modlar.sort((a, b) => (a.ad || a.tid).localeCompare(b.ad || b.tid, 'tr'));
+  for (const m of v.modlar) {
+    const s = el('div', 'mod' + (m.acik ? '' : ' kapali'));
+    const img = el('img'); img.loading = 'lazy'; img.alt = ''; img.src = '/api/ikon?tid=' + m.tid;
+    const govde = el('div', 'govde');
+    govde.append(el('div', 'ad', m.ad || m.tid));
+    const cipler = el('div');
+    for (const c of m.icerik) cipler.append(el('span', 'cip', c));
+    if (!m.icerik.length) cipler.append(el('span', 'soluk', 'boş klasör'));
+    govde.append(cipler);
+    const anahtar = el('button', 'anahtar' + (m.acik ? ' acik' : ''));
+    anahtar.title = m.acik ? 'Açık — kapatmak için dokun' : 'Kapalı — açmak için dokun';
+    anahtar.onclick = async () => {
+      anahtar.disabled = true;
+      try { await api(`/api/mod?tid=${m.tid}&ac=${m.acik ? 0 : 1}`, { method:'POST' }); bildir(m.acik ? 'Mod kapatıldı' : 'Mod açıldı'); }
+      catch (h) { bildir(h.message); }
+      modlarYukle();
+    };
+    s.append(img, govde, anahtar);
+    liste.append(s);
+  }
+}
+
+// ── Metin düzenleyici (ayar dosyaları) ──
+const DUZENLENEBILIR = /\.(ini|txt|json|cfg|conf|toml|lua|md|csv|log|ya?ml|xml|list)$/i;
+async function duzenle(yol, boyut) {
+  if (boyut > 512 * 1024) { bildir('Dosya düzenlemek için çok büyük (512 KB üstü)'); return; }
+  let metin;
+  try {
+    const c = await fetch('/indir?yol=' + kodla(yol), { credentials:'same-origin', cache:'no-store' });
+    if (!c.ok) throw new Error('Dosya okunamadı');
+    metin = await c.text();
+  } catch (h) { bildir(h.message); return; }
+  const p = el('div', 'perde'), kutu = el('div', 'duzenleyici'), ust = el('div', 'ust');
+  const alan = el('textarea'); alan.value = metin; alan.spellcheck = false;
+  const kaydet = el('button', 'ana', 'Kaydet'), kapat = el('button', '', 'Kapat');
+  ust.append(el('b', '', yol), kaydet, kapat);
+  kutu.append(ust, alan); p.append(kutu);
+  kutu.onclick = e => e.stopPropagation();
+  const kapatFn = () => { if (alan.value === metin || confirm('Kaydedilmemiş değişiklikler var. Kapatılsın mı?')) p.remove(); };
+  kapat.onclick = kapatFn;
+  p.onclick = kapatFn;
+  alan.addEventListener('keydown', e => {
+    if (e.key === 'Tab') { e.preventDefault(); alan.setRangeText('\t', alan.selectionStart, alan.selectionEnd, 'end'); }
+    if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); kaydet.click(); }
+  });
+  kaydet.onclick = async () => {
+    kaydet.disabled = true;
+    try {
+      const c = await fetch('/yukle?yol=' + kodla(yol) + '&uzerine=1&yedek=1', { method:'POST', credentials:'same-origin', body:new Blob([alan.value]) });
+      if (!c.ok) { const v = await c.json().catch(() => ({})); throw new Error(v.hata || 'Kaydedilemedi'); }
+      metin = alan.value;
+      bildir('Kaydedildi · eski hali .bak olarak duruyor');
+      klasorAc(aktifYol);
+    } catch (h) { bildir(h.message); }
+    kaydet.disabled = false;
+  };
+  document.body.append(p);
+  alan.focus();
 }
 
 // ── Dosyalar ──
@@ -252,6 +640,7 @@ async function klasorAc(yol) {
     ad.append(a); s.append(ad);
     s.append(el('span', 'soluk', o.klasor ? '' : boyutMetni(o.boyut)), el('span', 'soluk tarih', tarihMetni(o.zaman)));
     const islem = el('span', 'islem');
+    if (!o.klasor && yazilabilir && DUZENLENEBILIR.test(o.ad)) { const d = el('button', '', 'Düzenle'); d.onclick = () => duzenle(tam, o.boyut); islem.append(d); }
     if (!o.klasor) { const ind = el('a', 'dugme', 'İndir'); ind.href = '/indir?yol=' + kodla(tam); islem.append(ind); }
     if (yazilabilir) {
       const sil = el('button', '', 'Sil');
@@ -386,7 +775,7 @@ function perdeAc(o, url) {
   p.onclick = () => p.remove();
   document.body.append(p);
 }
-addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelector('.perde')?.remove(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('.duzenleyici')) document.querySelector('.perde')?.remove(); });
 
 // ── Başlangıç ──
 api('/api/durum').then(uygulamaGoster).catch(() => {});

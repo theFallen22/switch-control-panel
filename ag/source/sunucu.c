@@ -688,6 +688,13 @@ static int rYukle(int fd, const Istek* r) {
         remove(gecici);
         return hata(fd, 500, "Yükleme yarıda kaldı ya da SD dolu");
     }
+    // Düzenleyici "yedek=1" gönderir: eski hali .bak olarak kalır
+    if (uzerine && sorguDeger(r->sorgu, "yedek", t, sizeof(t)) && t[0] == '1' && stat(tam, &st) == 0) {
+        char bak[YOL_MAKS + 24];
+        snprintf(bak, sizeof(bak), "%s.bak", tam);
+        remove(bak);
+        rename(tam, bak);
+    }
     if (uzerine) remove(tam);
     if (rename(gecici, tam) != 0) {
         remove(gecici);
@@ -1073,7 +1080,9 @@ static int rKayit(int fd, const Istek* r) {
 }
 
 // ─── Pil geçmişi (2 dakikada bir örnek, son 24 saat, bellekte) ──────────────
+#ifndef GECMIS_ARALIK_MS
 #define GECMIS_ARALIK_MS 120000
+#endif
 #define GECMIS_MAKS      720
 typedef struct { int64_t zaman; uint64_t tid; int16_t guc; int16_t soc; uint8_t pil, sarj; } PilOrnek;
 static PilOrnek g_gecmis[GECMIS_MAKS];
@@ -1157,6 +1166,7 @@ static void kalanSureler(const KmDurum* d, int* kalan, int* dolum) {
         // Son %20'de şarj yavaşlar (sabit voltaj evresi): kaba bir pay
         const double yavas = hedef > 80 ? (hedef - (d->pil > 80 ? d->pil : 80)) * 0.6 : 0;
         *dolum = (int)((wh * (hedef - d->pil) / 100.0 / w * 60.0) + yavas);
+        if (*dolum < 1) *dolum = 1; // hedefin altındayken "doldu" deme
     }
 }
 
@@ -1279,8 +1289,13 @@ static void baglantiIsle(int fd) {
     const int get = !strcmp(r.yontem, "GET"), post = !strcmp(r.yontem, "POST");
     if (get && (!strcmp(r.rota, "/") || !strcmp(r.rota, "/index.html"))) {
         yanit(fd, 200, "text/html; charset=utf-8", ARAYUZ_HTML, ARAYUZ_HTML_BOYUT,
-              "Content-Security-Policy: default-src 'self'; img-src 'self' blob:; media-src 'self'; "
+              "Content-Security-Policy: default-src 'self'; img-src 'self' blob: data:; media-src 'self'; "
               "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'\r\n");
+        return;
+    }
+    if (get && (!strcmp(r.rota, "/apple-touch-icon.png") || !strcmp(r.rota, "/apple-touch-icon-precomposed.png")
+                || !strcmp(r.rota, "/ikon.png"))) {
+        yanit(fd, 200, "image/png", ARAYUZ_IKON, ARAYUZ_IKON_BOYUT, "Cache-Control: public, max-age=604800\r\n");
         return;
     }
     if (post && !strcmp(r.rota, "/api/giris")) { rGiris(fd, &r); return; }

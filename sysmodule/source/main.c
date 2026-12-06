@@ -5,6 +5,7 @@
 //  * Otomatik modda fana hiç dokunmaz: fanı sistemin kendi termal servisi (tc) yönetir.
 //  * Diğer modlarda 100 ms'de bir SoC sıcaklığını okur ve fan seviyesini yazar.
 //    Seviye hiçbir zaman güvenlik eğrisinin altına inmez (bkz. ortak/fan_egri.h).
+//  * fan-oyun.ini'de açık oyun için ayrı bir mod varsa o oyunda onu kullanır.
 //  * Sıcaklık okunamazsa ya da fan yazılamazsa fanı BIRAKIR: yazmayı keser ve
 //    kontrol sisteme döner. Modül hiçbir hatada konsolu çökertmez.
 #include <switch.h>
@@ -47,12 +48,14 @@ void __appInit(void) {
     const bool fs  = R_SUCCEEDED(fsInitialize()) && R_SUCCEEDED(fsdevMountSdmc());
     const bool fan = R_SUCCEEDED(fanInitialize());
     const bool ts  = R_SUCCEEDED(tsInitialize());
+    pmdmntInitialize(); // açık oyunu bulmak için (olmazsa sadece genel ayar kullanılır)
     g_hazir = fs && fan && ts;
 
     smExit();
 }
 
 void __appExit(void) {
+    pmdmntExit();
     tsExit();
     fanExit();
     fsdevUnmountAll();
@@ -68,8 +71,24 @@ static void gunluk(const char* mesaj) {
 }
 
 static time_t ayarZamani(void) {
-    struct stat st;
-    return stat(KMFAN_AYAR, &st) == 0 ? st.st_mtime : 0;
+    struct stat st, so;
+    const time_t a = stat(KMFAN_AYAR, &st) == 0 ? st.st_mtime : 0;
+    const time_t b = stat(KMFAN_OYUN_AYAR, &so) == 0 ? so.st_mtime : 0;
+    return a ^ (b << 1); // iki dosyadan biri değişince değişir
+}
+
+static u64 acikOyun(void) {
+    u64 pid = 0, tid = 0;
+    if (R_SUCCEEDED(pmdmntGetApplicationProcessId(&pid)) && R_SUCCEEDED(pmdmntGetProgramId(&tid, pid))) return tid;
+    return 0;
+}
+
+// Etkin ayar: açık oyunun özel modu varsa o, yoksa genel ayar
+static bool etkinAyar(u64 tid, const KmFanAyar* genel, KmFanAyar* out) {
+    KmFanAyar oyun;
+    if (tid && kmfanOyunOku(tid, &oyun)) { *out = oyun; return true; }
+    *out = *genel;
+    return false;
 }
 
 // ─── Sıcaklık ────────────────────────────────────────────────────────────────
@@ -134,10 +153,13 @@ int main(int argc, char* argv[]) {
     remove(KMFAN_GUNLUK);
     gunluk("km-fan basladi");
 
-    KmFanAyar ayar;
-    kmfanAyarOku(&ayar);
+    KmFanAyar genel, ayar;
+    kmfanAyarOku(&genel);
+    u64 tid = acikOyun();
+    bool oyunaOzel = etkinAyar(tid, &genel, &ayar);
     time_t sonZaman = ayarZamani();
     int oncekiMod = -1;
+    bool oncekiOzel = false;
     int hata = 0;
     float sonT = -1.0f;
     u64 sonKontrol = armGetSystemTick();
@@ -149,17 +171,21 @@ int main(int argc, char* argv[]) {
             sonKontrol = simdi;
             const time_t z = ayarZamani();
             const bool zorla = armTicksToNs(simdi - sonZorla) >= AYAR_ZORLA_NS;
-            if (z != sonZaman || zorla) {
+            const u64 yeniTid = acikOyun();
+            if (z != sonZaman || zorla || yeniTid != tid) {
                 sonZaman = z;
                 if (zorla) sonZorla = simdi;
-                kmfanAyarOku(&ayar);
+                tid = yeniTid;
+                kmfanAyarOku(&genel);
+                oyunaOzel = etkinAyar(tid, &genel, &ayar);
             }
         }
-        if (ayar.mod != oncekiMod) {
-            char m[64];
-            snprintf(m, sizeof(m), "mod: %s (sabit %d)", kmfanModAdi(ayar.mod), ayar.sabitYuzde);
+        if (ayar.mod != oncekiMod || oyunaOzel != oncekiOzel) {
+            char m[80];
+            snprintf(m, sizeof(m), "mod: %s (sabit %d)%s", kmfanModAdi(ayar.mod), ayar.sabitYuzde, oyunaOzel ? " [oyuna özel]" : "");
             gunluk(m);
             oncekiMod = ayar.mod;
+            oncekiOzel = oyunaOzel;
         }
 
         if (ayar.mod == KMFAN_OTOMATIK) {

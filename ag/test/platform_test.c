@@ -28,6 +28,11 @@ void platformDurum(KmDurum* d) {
     d->tid = 0x0100535012974000ULL;
     snprintf(d->oyun, sizeof(d->oyun), "Hades \"test\" <b>");
     d->pilSaglik = 95;
+    static int sayac = 0;
+    ++sayac;
+    d->soc = 42.0f + (float)((sayac * 7) % 23);
+    d->tid = (sayac / 12) % 2 ? 0x01006F8002326000ULL : 0x0100535012974000ULL;
+    d->guc = d->tid == 0x0100535012974000ULL ? -7.2f : -4.1f;
     int pil, takili, etkin;
     if (platformSarjDurumu(&pil, &takili, &etkin)) { d->pil = pil; d->sarj = takili; if (takili) d->guc = etkin ? 9.5f : 0.1f; }
 }
@@ -50,7 +55,19 @@ int platformOyunAdi(uint64_t tid, char* ad, size_t maks) {
     if (tid == 0x01006F8002326000ULL) { snprintf(ad, maks, "Animal Crossing: New Horizons"); return 1; }
     return 0;
 }
+static int dosyaOku(const char* yol, unsigned char** veri, size_t* boyut) {
+    FILE* f = fopen(yol, "rb");
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+    *veri = malloc((size_t)n);
+    *boyut = fread(*veri, 1, (size_t)n, f);
+    fclose(f);
+    return 1;
+}
 int platformOyunIkon(uint64_t tid, unsigned char** jpeg, size_t* boyut) {
+    char yol[128];
+    snprintf(yol, sizeof(yol), KM_KOK "/test-ikon/%016llX.jpg", (unsigned long long)tid);
+    if (dosyaOku(yol, jpeg, boyut)) return 1;
     if (tid != 0x0100535012974000ULL) return 0;
     static const unsigned char sahte[] = { 0xFF, 0xD8, 0xFF, 0xE0, 'i', 'k', 'o', 'n', 0xFF, 0xD9 };
     *jpeg = malloc(sizeof(sahte));
@@ -100,6 +117,9 @@ void platformSistem(KmSistem* s) {
     snprintf(s->fw, sizeof(s->fw), "20.1.5");
     s->sdBos = 40LL << 30; s->sdToplam = 128LL << 30;
 }
-int platformEkran(unsigned char** jpeg, size_t* boyut) { return platformOyunIkon(0x0100535012974000ULL, jpeg, boyut); }
+int platformEkran(unsigned char** jpeg, size_t* boyut) {
+    if (dosyaOku(KM_KOK "/test-ekran.jpg", jpeg, boyut)) return 1;
+    return platformOyunIkon(0x0100535012974000ULL, jpeg, boyut);
+}
 int main(void) { sunucuDongusu(NULL); return 0; }
 void platformKapat(void) {}
