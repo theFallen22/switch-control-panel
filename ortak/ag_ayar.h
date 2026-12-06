@@ -17,6 +17,7 @@ extern "C" {
 #define KMAG_TID        0x00FF00004B4D4147ULL
 #define KMAG_TID_STR    "00FF00004B4D4147"
 #define KMAG_AYAR       KM_KOK "/config/kontrol-merkezi/ag.ini"
+#define KMAG_OTURUM     KM_KOK "/config/kontrol-merkezi/oturum.txt"  // km-ag: kalıcı oturum anahtarı
 #define KMAG_MODUL      KM_KOK "/atmosphere/contents/" KMAG_TID_STR "/exefs.nsp"
 #define KMAG_BOOT_FLAG  KM_KOK "/atmosphere/contents/" KMAG_TID_STR "/flags/boot2.flag"
 #define KMAG_VARSAYILAN_PORT 8080

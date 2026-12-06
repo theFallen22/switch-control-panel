@@ -18,3 +18,4 @@ void     platformDurum(KmDurum* d);
 void     platformRastgele(void* buf, size_t n);
 uint64_t platformMs(void);          // monoton milisaniye
 void     platformUyu(unsigned ms);
+uint32_t platformIp(void);          // Wi-Fi IP adresi (ağ bayt sırası), yoksa 0

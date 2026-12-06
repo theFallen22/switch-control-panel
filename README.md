@@ -69,8 +69,10 @@ Switch'te fanı normalde sistemin termal servisi yönetir. Fan modülü bunun ye
 Mac'e hiçbir şey kurmadan, Safari'den Switch'e bağlanırsın.
 
 1. Switch'te Kontrol Merkezi → **Mac bağlantısı** → "Kablosuz erişim"i aç.
-2. Ekranda bir adres (ör. `http://192.168.1.34:8080`) ve 6 haneli bir PIN görünür.
-3. Mac'te Safari'ye adresi yaz, PIN'i gir.
+2. Ekranda `http://switch.local:8080` adresi, altında yedek olarak IP adresi (ör. `http://192.168.1.34:8080`) ve 6 haneli bir PIN görünür.
+3. Mac'te Safari'ye `switch.local:8080` yaz, PIN'i gir. Mac seni **30 gün hatırlar**: Switch'i kapatıp açsan da tekrar PIN sormaz. İstersen sayfayı Safari'de yer imlerine ekle.
+
+`switch.local` adresi IP değişse de hep aynı kalır. Bazı ağlar (okul/iş Wi-Fi'ları) bu tür adresleri engeller; o zaman ekrandaki IP adresini kullan.
 
 Mac'te açılan sayfada:
 - **Durum:** açık oyun, batarya, SoC sıcaklığı, fan, CPU/GPU/bellek frekansı ve RAM yükü (2 saniyede bir yenilenir).
@@ -79,7 +81,8 @@ Mac'te açılan sayfada:
 
 **Güvenlik:**
 - Erişim varsayılan olarak **kapalı**. Kapalıyken modül çalışmaz ve ağda hiçbir şey dinlemez.
-- Her bağlantı PIN ister. 5 yanlış denemede 1 dakika kilitlenir. "Yeni PIN oluştur" açık oturumları hemen düşürür.
+- Yeni bir cihaz PIN ister ve 30 gün hatırlanır. 5 yanlış denemede 1 dakika kilitlenir. "Yeni PIN oluştur" ya da sayfadaki **Çıkış** hatırlanan bütün cihazların oturumunu hemen düşürür.
+- `switch.local` yanıtlayıcısı da sadece erişim açıkken çalışır.
 - Varsayılan olarak 30 dakika hareketsiz kalırsa kendiliğinden kapanır (15 / 30 / 60 dk / kapanmaz).
 - `/Nintendo`, `/bootloader`, `emuMMC` ve Atmosphère'in çekirdek dosyalarına **yazılamaz** ve silinemez. Albümden silmek serbest. Atmosphère'de sadece `contents`, `config`, `exefs_patches`, `kip_patches`, `hosts` klasörlerine yazılabilir (mod yüklemek için).
 - `..` gibi yollarla SD kartın dışına çıkılamaz. SD'deki dosyalar tarayıcıda asla kod olarak çalıştırılmaz.

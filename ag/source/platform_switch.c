@@ -20,6 +20,12 @@ static bool      g_tsSocAcik = false, g_tsPcbAcik = false;
 
 uint64_t platformMs(void) { return armTicksToNs(armGetSystemTick()) / 1000000ULL; }
 void platformUyu(unsigned ms) { svcSleepThread((u64)ms * 1000000ULL); }
+
+uint32_t platformIp(void) {
+    u32 ip = 0;
+    if (R_FAILED(nifmGetCurrentIpAddress(&ip))) return 0;
+    return ip; // libnx in_addr.s_addr ile aynı (ağ) sırasında verir
+}
 void platformRastgele(void* buf, size_t n) { randomGet(buf, n); }
 
 static bool sicaklik(TsSession* s, bool* acik, u32 kod, TsLocation eski, float* c) {

@@ -77,12 +77,12 @@ button:disabled{opacity:.45;cursor:default}
 <header class="gizli" id="ust">
   <h1>Kontrol Merkezi</h1>
   <span class="oyun" id="ustOyun"></span>
-  <button id="cikisDugme">Çıkış</button>
+  <button id="cikisDugme" title="Hatırlanan bütün cihazlardan çıkış yapar">Çıkış</button>
 </header>
 
 <section class="giris gizli" id="girisEkrani">
   <h2>Switch'e bağlan</h2>
-  <p>Kontrol Merkezi → Mac bağlantısı ekranındaki 6 haneli PIN'i gir.</p>
+  <p>Kontrol Merkezi → Mac bağlantısı ekranındaki 6 haneli PIN'i gir. Bu Mac 30 gün hatırlanır, her seferinde sormaz.</p>
   <form id="girisForm">
     <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" autofocus>
     <button class="ana" type="submit">Bağlan</button>
